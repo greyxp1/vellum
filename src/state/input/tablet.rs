@@ -24,7 +24,7 @@ use wayland_protocols::wp::tablet::zv2::client::zwp_tablet_seat_v2::EVT_TOOL_ADD
 
 use super::{CursorFocus, short_click};
 use crate::OutputId;
-use crate::draw::{DrawState, Point, ToolOverride};
+use crate::draw::{DrawState, Modifiers, Point, ToolOverride};
 use crate::state::State;
 
 const EVDEV_STYLUS: u32 = 331;
@@ -65,7 +65,11 @@ impl ToolState {
 }
 
 impl TabletState {
-    pub(super) fn show_cursor(&mut self, draw: &mut DrawState) -> Option<bool> {
+    pub(super) fn show_cursor(
+        &mut self,
+        draw: &mut DrawState,
+        modifiers: Modifiers,
+    ) -> Option<bool> {
         let id = self.gesture_owner.as_ref().or(self.cursor_tool.as_ref())?;
         let tool = self
             .tools
@@ -73,9 +77,10 @@ impl TabletState {
             .filter(|tool| tool.focus.serial.is_some() && tool.focus.output.is_some())?;
         let tool_override =
             ToolOverride::from_eraser(tool.eraser || (tool.buttons_held != 0 && tool.pen_held));
-        tool.focus.show(draw, tool_override, None, |serial| {
-            id.set_cursor(serial, None, 0, 0)
-        })
+        tool.focus
+            .show(draw, tool_override, modifiers, None, |serial| {
+                id.set_cursor(serial, None, 0, 0)
+            })
     }
 
     pub(super) fn clear_cursor_tool(&mut self) {

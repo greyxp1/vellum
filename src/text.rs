@@ -45,6 +45,16 @@ impl TextSpec<'_> {
         )
     }
 
+    /// The box a background fills.
+    pub(crate) fn box_path(&self) -> kurbo::BezPath {
+        use kurbo::Shape;
+        let bounds = self.bounds();
+        let roundness = f64::from(self.background_roundness.unwrap_or(0.0));
+        bounds
+            .to_rounded_rect(bounds.height() * 0.5 * roundness)
+            .to_path(0.1)
+    }
+
     pub(crate) fn glyph_transform(&self, run: &parley::Run<'_, ()>) -> kurbo::Affine {
         let skew = f64::from(run.synthesis().skew().unwrap_or(0.0))
             .to_radians()

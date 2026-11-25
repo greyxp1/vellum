@@ -21,7 +21,7 @@ use crate::config::Property;
 pub(crate) use self::editor::Action;
 pub(crate) use self::editor::Editor;
 use self::editor::EditorEffect;
-pub(crate) use self::scene::{Point, Style};
+pub(crate) use self::scene::{ElementId, Point, Style};
 pub(crate) use self::selection::CursorHint;
 use self::text_edit::TextEdit;
 pub(crate) use self::text_edit::{
@@ -77,6 +77,8 @@ impl Cursor {
 }
 
 const CARET_BLINK_INTERVAL: Duration = Duration::from_millis(530);
+// Keeps the outline while sweeping across gaps in looped strokes and hollow shapes.
+const HOVER_CLEAR_DELAY: Duration = Duration::from_millis(120);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Canvas {
@@ -121,6 +123,8 @@ pub(crate) struct DrawState {
     caret_visible: bool,
     caret_until: Option<Instant>,
     tool_cursor: Option<(Point, ToolCursor)>,
+    hovered: Option<ElementId>,
+    hover_clear_at: Option<Instant>,
     fade_frame: Option<Instant>,
     shadows: bool,
     shadow_overlap: bool,
@@ -177,6 +181,8 @@ impl DrawState {
             caret_visible: true,
             caret_until: None,
             tool_cursor: None,
+            hovered: None,
+            hover_clear_at: None,
             fade_frame: None,
             shadows: settings.annotation_shadows,
             shadow_overlap: settings.annotation_shadow_overlap,
@@ -191,13 +197,15 @@ impl DrawState {
         self.shadow_overlap = settings.annotation_shadow_overlap;
         self.feedback = None;
         self.tool_cursor = None;
+        self.set_hovered(None);
         self.record(true);
     }
 
     pub(crate) fn deactivate(&mut self, preserve_picker: bool) -> bool {
         let changed = self.editor.deactivate(preserve_picker)
             | self.feedback.take().is_some()
-            | self.tool_cursor.take().is_some();
+            | self.tool_cursor.take().is_some()
+            | self.set_hovered(None);
         self.caret_until = None;
         self.record(changed)
     }
@@ -285,6 +293,32 @@ impl DrawState {
             self.damage_shadowed(tool_cursor_geometry(point, cursor).bounds());
         }
         self.tool_cursor = cursor;
+        true
+    }
+
+    /// Outlines the hovered element, holding the current outline briefly over empty canvas
+    /// (`Some(None)`) and clearing it immediately for `None`.
+    pub(crate) fn set_hovered(&mut self, hovered: Option<Option<ElementId>>) -> bool {
+        if hovered == Some(None)
+            && self
+                .hovered
+                .is_some_and(|id| self.editor.hover_outline(id).is_some())
+        {
+            self.hover_clear_at
+                .get_or_insert_with(|| Instant::now() + HOVER_CLEAR_DELAY);
+            return false;
+        }
+        let hovered = hovered.flatten();
+        self.hover_clear_at = None;
+        if self.hovered == hovered {
+            return false;
+        }
+        for id in [self.hovered, hovered].into_iter().flatten() {
+            if let Some(bounds) = self.editor.hover_outline(id).and_then(|o| o.shape.bounds()) {
+                self.damage_region(bounds);
+            }
+        }
+        self.hovered = hovered;
         true
     }
 
@@ -456,6 +490,7 @@ impl DrawState {
         [
             self.feedback.as_ref().map(|feedback| feedback.until),
             self.caret_until,
+            self.hover_clear_at,
             self.fade_frame,
         ]
         .into_iter()
@@ -473,7 +508,9 @@ impl DrawState {
             .feedback
             .take_if(|feedback| now >= feedback.until)
             .is_some();
-        let mut changed = fading || feedback_expired;
+        let hover_expired =
+            self.hover_clear_at.is_some_and(|until| now >= until) && self.set_hovered(None);
+        let mut changed = fading || feedback_expired || hover_expired;
         if self.caret_until.is_some_and(|until| now >= until) {
             if let Some(edit) = self.editor.text_edit() {
                 if let Some(bounds) = edit.caret().and_then(|caret| caret.bounds()) {

@@ -54,20 +54,15 @@ impl TextSpec<'_> {
         scene.set_fill_rule(peniko::Fill::NonZero);
         let automatic_background = self
             .background_roundness
-            .map(|roundness| (contrasting_color(self.color), roundness));
-        let emboldening = if automatic_background.is_some_and(|(color, _)| color[0] > 0.5) {
+            .map(|_| contrasting_color(self.color));
+        let emboldening = if automatic_background.is_some_and(|color| color[0] > 0.5) {
             DARK_TEXT_EMBOLDENING
         } else {
             0.0
         };
-        if let Some((background_color, roundness)) = automatic_background {
-            use kurbo::Shape;
-            let bounds = self.bounds();
-            let background = bounds
-                .to_rounded_rect(bounds.height() * 0.5 * f64::from(roundness))
-                .to_path(0.1);
+        if let Some(background_color) = automatic_background {
             scene.set_paint(vello_color(background_color, target_is_srgb));
-            scene.fill_path(&background);
+            scene.fill_path(&self.box_path());
         }
         for line in layout.lines() {
             for item in line.items() {

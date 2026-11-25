@@ -24,6 +24,20 @@ pub(in crate::draw) fn resize(
                 constrained_triangle_vertex(vertices, index, target, modifiers, equal_side_anchor);
             ElementKind::Triangle { vertices }
         }
+        (ElementKind::Triangle { vertices }, Handle::Edge(index)) => {
+            let mut vertices = *vertices;
+            let next = (index + 1) % 3;
+            let edge = vertices[next] - vertices[index];
+            let length = edge.length();
+            if length > f32::EPSILON {
+                // The edge only moves along its normal, keeping its length and the opposite vertex.
+                let normal = Point::new(-edge.y, edge.x) * (1.0 / length);
+                let offset = normal * (delta.x * normal.x + delta.y * normal.y);
+                vertices[index] = vertices[index] + offset;
+                vertices[next] = vertices[next] + offset;
+            }
+            ElementKind::Triangle { vertices }
+        }
         (ElementKind::Segment { points, arrow }, handle @ (Handle::Start | Handle::End)) => {
             let mut points = *points;
             let index = usize::from(handle == Handle::End);

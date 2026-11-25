@@ -17,6 +17,7 @@
 | <kbd>Alt</kbd> while drawing | Draw triangle, rectangle, or ellipse from its center |
 | <kbd>Ctrl</kbd> + scroll | Change opacity |
 | <kbd>Shift</kbd> + scroll | Change roundness |
+| Drag empty canvas in selection mode | Box-select annotations (<kbd>Ctrl</kbd> adds to selection) |
 | <kbd>Ctrl</kbd> + click in selection mode | Add or remove an annotation from the selection |
 | Drag selection handle | Reshape selection or stretch text |
 | <kbd>Shift</kbd> + drag handle | Snap line and arrow angles in 45° increments, make a square or circle, or scale text evenly |

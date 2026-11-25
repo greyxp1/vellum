@@ -98,16 +98,20 @@ impl PointerState {
         &mut self,
         draw: &mut DrawState,
         pointer: &WlPointer,
+        modifiers: Modifiers,
     ) -> Option<bool> {
         let tool_override = if self.held(Gesture::Eraser) {
             ToolOverride::InvertEraser
         } else {
             ToolOverride::None
         };
-        self.focus
-            .show(draw, tool_override, self.released_pen_tip, |serial| {
-                pointer.set_cursor(serial, None, 0, 0)
-            })
+        self.focus.show(
+            draw,
+            tool_override,
+            modifiers,
+            self.released_pen_tip,
+            |serial| pointer.set_cursor(serial, None, 0, 0),
+        )
     }
 
     pub(in crate::state) fn restore_cursor(&mut self) {

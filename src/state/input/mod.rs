@@ -121,18 +121,22 @@ impl CursorFocus {
         &mut self,
         draw: &mut DrawState,
         tool_override: ToolOverride,
+        modifiers: Modifiers,
         pen_tip: Option<Point>,
         hide: impl FnOnce(u32),
     ) -> Option<bool> {
         let point = self.position?;
-        let cursor = draw.editor().cursor(point, tool_override);
+        let (cursor, hovered) = draw
+            .editor()
+            .pointer_feedback(point, modifiers, tool_override);
+        let hovered = hovered.filter(|_| self.output.is_some());
         let changed = draw.set_tool_cursor(match cursor.tool() {
             Some(preview) if self.device.is_some() => {
                 let pen_tip = pen_tip.filter(|_| preview.tool == Primitive::Pen);
                 Some((pen_tip.unwrap_or(point), preview))
             }
             _ => None,
-        });
+        }) | draw.set_hovered(hovered);
         if let (Some(serial), Some(device)) = (self.serial, &self.device)
             && !self
                 .shown
@@ -151,7 +155,8 @@ impl CursorFocus {
 fn cursor_shape(hint: CursorHint) -> Shape {
     match hint {
         CursorHint::Crosshair => Shape::Crosshair,
-        CursorHint::Move => Shape::Move,
+        CursorHint::Grab => Shape::Grab,
+        CursorHint::Grabbing => Shape::Grabbing,
         CursorHint::NsResize => Shape::NsResize,
         CursorHint::EwResize => Shape::EwResize,
         CursorHint::NwseResize => Shape::NwseResize,
@@ -431,17 +436,19 @@ impl State {
     }
 
     pub(super) fn refresh_cursor(&mut self) {
+        let modifiers = self.keyboard.modifiers();
         let mut shown = None;
         if self.is_active() && !self.pointer.input_grab_active() {
-            shown = self.tablet.show_cursor(&mut self.draw);
+            shown = self.tablet.show_cursor(&mut self.draw, modifiers);
         }
         if self.is_active()
             && shown.is_none()
             && let Some(pointer) = &self.wayland.pointer
         {
-            shown = self.pointer.show_cursor(&mut self.draw, pointer);
+            shown = self.pointer.show_cursor(&mut self.draw, pointer, modifiers);
         }
-        self.render_requested |= shown.unwrap_or_else(|| self.draw.set_tool_cursor(None));
+        self.render_requested |=
+            shown.unwrap_or_else(|| self.draw.set_tool_cursor(None) | self.draw.set_hovered(None));
     }
 
     pub(super) fn flush_pen_motion(&mut self) {

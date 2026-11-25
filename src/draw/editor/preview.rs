@@ -1,11 +1,13 @@
 use super::{Editor, Interaction, drawing_kind};
 use crate::draw::picker::{picker_bounds, picker_geometry};
 use crate::draw::scene::{
-    Bounds, Element, ElementKind, Point, Style, bounds_for, geometry, text_overhang,
+    Bounds, Element, ElementId, ElementKind, Point, Style, bounds_for, geometry, text_overhang,
+    text_spec,
 };
-use crate::draw::selection::{self, OUTLINE_EXTENT};
-use crate::render::Geometry;
+use crate::draw::selection::{self, MARQUEE_WIDTH, OUTLINE_EXTENT};
+use crate::render::{Contour, Geometry};
 use crate::tool::Primitive;
+use std::time::Instant;
 
 /// An element as it currently appears while a gesture moves or resizes it.
 pub(in crate::draw) struct LiveElement<'a> {
@@ -16,6 +18,16 @@ pub(in crate::draw) struct LiveElement<'a> {
     /// Resized elements need fresh geometry instead of their cached one.
     pub(in crate::draw) resized: bool,
     pub(in crate::draw) moved: bool,
+}
+
+/// The color a contour traces, which is the contrasting background of filled text.
+fn traced_color(element: &Element) -> crate::Rgba {
+    let style = element.style;
+    if style.filled && matches!(element.kind, ElementKind::Text { .. }) {
+        crate::render::contrasting_color(style.color)
+    } else {
+        style.color
+    }
 }
 
 fn outline_bounds(bounds: Bounds, kind: &ElementKind, style: Style) -> Bounds {
@@ -73,6 +85,17 @@ impl Editor {
                 let current = &resize.current;
                 Some(outline_bounds(current.bounds, &current.kind, current.style))
             }
+            // Contours of annotations entering or leaving the selection extend past the box.
+            Some(Interaction::Marquee { start, current, .. }) => self
+                .selected
+                .iter()
+                .filter_map(|&id| self.element(id))
+                .map(|e| outline_bounds(e.bounds, &e.kind, e.style))
+                .fold(
+                    Bounds::from_points([*start, *current]).expanded(MARQUEE_WIDTH),
+                    Bounds::union,
+                )
+                .into(),
             Some(Interaction::EditingText(_, edit)) => Some(
                 edit.bounds()
                     .expanded(text_overhang(edit.style, edit.scale).max(OUTLINE_EXTENT)),
@@ -87,41 +110,68 @@ impl Editor {
         }
     }
 
+    /// Outlines a hovered element unless it was selected, removed or expired since hovering.
+    pub(in crate::draw) fn hover_outline(&self, id: ElementId) -> Option<Contour> {
+        if self.selected.contains(&id) {
+            return None;
+        }
+        self.contour(self.element(id)?)
+    }
+
+    /// Traces an unexpired element, following the box of text since a filled background paints
+    /// it in the contrasting color.
+    fn contour(&self, element: &Element) -> Option<Contour> {
+        let remaining = self.annotation_remaining(element, Instant::now());
+        if remaining <= 0.0 {
+            return None;
+        }
+        let ElementKind::Text {
+            origin,
+            text,
+            scale,
+        } = &element.kind
+        else {
+            let (ink, opacity) =
+                element.presentation_geometry(remaining, self.presentation_settings);
+            let color = element.style.color;
+            let cover = color[3] >= 1.0 && opacity >= 1.0;
+            return Some(selection::contour(ink.into_owned(), color, cover));
+        };
+        let path = text_spec(text.layout(), *origin, element.style, *scale).box_path();
+        let color = traced_color(element);
+        let ink = Geometry::new(path, peniko::Fill::NonZero, color);
+        Some(selection::contour(ink, color, false))
+    }
+
     pub(in crate::draw) fn append_selection_geometry(
         &self,
-        show_handles: bool,
+        show_chrome: bool,
+        contours: &mut Vec<(ElementId, Contour)>,
         output: &mut Vec<Geometry>,
     ) {
-        if self.primitive() != Primitive::Select {
-            return;
-        }
-        let mut selected = self
-            .selected
-            .iter()
-            .filter_map(|&id| Some(self.live_element(self.element(id)?)));
-        if self.selected.len() > 1 {
-            let bounds = selected.map(|live| live.bounds).reduce(Bounds::union);
-            output.push(selection::outline(bounds.unwrap_or_default()));
-            return;
-        }
-        let Some(live) = selected.next() else {
-            return;
-        };
-        if let Some(edit) = self
-            .text_edit()
-            .filter(|edit| edit.id == self.selected.first().copied())
+        if !show_chrome
+            || self.primitive() != Primitive::Select
+            || match &self.interaction {
+                Some(Interaction::Moving { start, current, .. }) => start != current,
+                Some(Interaction::Resizing(_) | Interaction::EditingText(..)) => true,
+                _ => false,
+            }
         {
-            output.push(selection::outline(edit.bounds()));
             return;
         }
-        if !matches!(
-            live.kind,
-            ElementKind::Segment { .. } | ElementKind::Triangle { .. }
-        ) {
-            output.push(selection::outline(live.bounds));
+        let elements = self.selected.iter().filter_map(|&id| self.element(id));
+        contours.extend(elements.filter_map(|element| Some((element.id, self.contour(element)?))));
+        if let Some(Interaction::Marquee { start, current, .. }) = &self.interaction
+            && start != current
+        {
+            output.push(selection::marquee(*start, *current));
         }
-        if show_handles && self.interaction.is_none() {
-            selection::append_handles(live.kind, live.style, output);
+        // An eraser override can be active while the select tool is.
+        if let ([id], None | Some(Interaction::Moving { .. })) =
+            (&self.selected[..], &self.interaction)
+            && let Some(element) = self.element(*id)
+        {
+            selection::append_handles(element, traced_color(element), output);
         }
     }
 

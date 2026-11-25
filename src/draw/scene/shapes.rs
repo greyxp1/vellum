@@ -211,10 +211,15 @@ pub(in crate::draw) fn rendered_segment_endpoints(
     Some([start, end])
 }
 
+/// Corner radius of a rectangle's outer edge.
+pub(in crate::draw) fn rectangle_radius(min: Point, max: Point, style: Style) -> f32 {
+    let maximum = (max.x - min.x).abs().min((max.y - min.y).abs()) * 0.5 + style.size * 0.5;
+    (100.0 * style.roundness.clamp(0.0, 1.0)).min(maximum)
+}
+
 fn rectangle_geometry(min: Point, max: Point, style: Style) -> Geometry {
     let half = style.size * 0.5;
-    let maximum = (max.x - min.x).abs().min((max.y - min.y).abs()) * 0.5 + half;
-    let outer_radius = (100.0 * style.roundness.clamp(0.0, 1.0)).min(maximum);
+    let outer_radius = rectangle_radius(min, max, style);
     let inner_radius = (outer_radius - style.size).max(0.0);
     let bounds = Bounds { min, max };
     let contours = [
@@ -405,7 +410,7 @@ pub(in crate::draw) fn rounded_tip(vertices: &[Point], index: usize, roundness: 
     (before + vertices[index] * 2.0 + after) * 0.25
 }
 
-fn rounded_corner(
+pub(in crate::draw) fn rounded_corner(
     previous: kurbo::Point,
     vertex: kurbo::Point,
     next: kurbo::Point,

@@ -4,7 +4,7 @@ mod shapes;
 
 pub(super) use shapes::{
     append_rounded_polygon, bounds_for, geometry, pixel_aligned_point, pixel_aligned_points,
-    rendered_segment_endpoints, rounded_tip, text_spec,
+    rectangle_radius, rendered_segment_endpoints, rounded_corner, rounded_tip, text_spec,
 };
 use shapes::{pixel_aligned_segment, shape};
 
@@ -15,8 +15,6 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use crate::config::{ErasePace, PenEffect, PresentationSettings};
-
-const HIT_SLOP: f32 = 5.0;
 
 pub type ElementId = u64;
 
@@ -379,16 +377,34 @@ impl Element {
             .swept_hit_test(line, f64::from(radius))
     }
 
-    pub(super) fn hit_test(
+    /// Whether the annotation overlaps `area` at all, beyond only its bounds.
+    pub(super) fn intersects(
         &self,
-        point: Point,
+        area: Bounds,
         remaining: f32,
         settings: PresentationSettings,
     ) -> bool {
-        if remaining <= 0.0 || !self.bounds.expanded(HIT_SLOP).contains(point) {
+        if remaining <= 0.0 || !self.bounds.intersects(area) {
             return false;
         }
-        let tolerance = self.style.size * 0.5 + HIT_SLOP;
+        matches!(self.kind, ElementKind::Text { .. })
+            || self
+                .presentation_geometry(remaining, settings)
+                .0
+                .intersects_rect(area.into())
+    }
+
+    pub(super) fn hit_test(
+        &self,
+        point: Point,
+        slop: f32,
+        remaining: f32,
+        settings: PresentationSettings,
+    ) -> bool {
+        if remaining <= 0.0 || !self.bounds.expanded(slop).contains(point) {
+            return false;
+        }
+        let tolerance = self.style.size * 0.5 + slop;
         match &self.kind {
             ElementKind::Segment {
                 points: [start, end],
@@ -405,7 +421,7 @@ impl Element {
                 .0
                 .swept_hit_test(
                     kurbo::Line::new(kurbo_point(point), kurbo_point(point)),
-                    f64::from(HIT_SLOP),
+                    f64::from(slop),
                 ),
             ElementKind::Ellipse { center, radii } => {
                 let local = point - *center;

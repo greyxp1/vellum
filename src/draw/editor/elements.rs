@@ -1,9 +1,13 @@
 use std::time::{Duration, Instant};
 
 use super::{Editor, HistoryEntry, Interaction};
-use crate::draw::scene::{Element, ElementId, ElementKind, Point, Style};
+use crate::draw::scene::{Bounds, Element, ElementId, ElementKind, Point, Style};
 use crate::draw::text_edit::TextEdit;
 use crate::render::Geometry;
+
+/// Direct hits on overlapping annotations win before the wider reach that eases grabbing thin ones.
+const HIT_SLOP: f32 = 3.0;
+const GRAB_SLOP: f32 = 12.0;
 
 impl Editor {
     fn protected_from_fading(&self, id: ElementId) -> bool {
@@ -77,7 +81,7 @@ impl Editor {
         let id = *id;
         let element = self.element(id)?;
         if matches!(element.kind, ElementKind::Text { .. })
-            && element.hit_test(point, 1.0, self.presentation_settings)
+            && element.hit_test(point, HIT_SLOP, 1.0, self.presentation_settings)
         {
             let changed = self.begin_text_edit(id);
             if let Some(edit) = self.text_edit_mut() {
@@ -90,18 +94,42 @@ impl Editor {
 
     pub(in crate::draw) fn hit_test(&self, point: Point) -> Option<ElementId> {
         let now = Instant::now();
-        self.document
-            .elements
-            .iter()
-            .rev()
-            .find(|element| {
-                element.hit_test(
-                    point,
+        [HIT_SLOP, GRAB_SLOP].into_iter().find_map(|slop| {
+            self.document
+                .elements
+                .iter()
+                .rev()
+                .find(|element| {
+                    element.hit_test(
+                        point,
+                        slop,
+                        self.annotation_remaining(element, now),
+                        self.presentation_settings,
+                    )
+                })
+                .map(|element| element.id)
+        })
+    }
+
+    /// `selected` plus every visible annotation overlapping `area`.
+    pub(super) fn marquee_selection(
+        &self,
+        mut selected: Vec<ElementId>,
+        area: Bounds,
+    ) -> Vec<ElementId> {
+        let now = Instant::now();
+        for element in &self.document.elements {
+            if !selected.contains(&element.id)
+                && element.intersects(
+                    area,
                     self.annotation_remaining(element, now),
                     self.presentation_settings,
                 )
-            })
-            .map(|element| element.id)
+            {
+                selected.push(element.id);
+            }
+        }
+        selected
     }
 
     pub(super) fn step_history(&mut self, redo: bool) -> bool {

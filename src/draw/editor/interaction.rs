@@ -1,11 +1,13 @@
 use super::{Editor, ToolDefinition, drawing_kind};
-use crate::draw::scene::{Bounds, ElementId, ElementKind, Point, Style, bounds_for};
+use crate::draw::scene::{Bounds, Element, ElementId, ElementKind, Point, Style, bounds_for};
 use crate::draw::selection::{self, CursorHint, Handle};
 use crate::draw::text_edit::TextEdit;
 use crate::draw::{Cursor, Modifiers, PenMotion, ToolCursor, ToolOverride, freehand};
 use crate::text::text_line_height;
 use crate::tool::Primitive;
 use std::sync::Arc;
+
+const DRAG_THRESHOLD: f32 = 2.0;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(in crate::draw) struct ResizeSnapshot {
@@ -126,6 +128,12 @@ pub(super) enum Interaction {
         current: Point,
     },
     Resizing(Resize),
+    /// Selects `initial` plus the annotations overlapping the dragged box.
+    Marquee {
+        start: Point,
+        current: Point,
+        initial: Vec<ElementId>,
+    },
     EditingText(Arc<str>, TextEdit),
     Erasing {
         tool: crate::tool::ToolId,
@@ -146,6 +154,20 @@ impl Editor {
             Some(Interaction::Resizing(resize)) => resize.update(resize.point, modifiers),
             _ => false,
         }
+    }
+
+    /// The handle of the sole selected element under `point`, which takes priority over
+    /// elements below it unless Ctrl is held.
+    pub(super) fn grabbed_handle(
+        &self,
+        point: Point,
+        modifiers: Modifiers,
+    ) -> Option<(&Element, Handle)> {
+        let ([id], false) = (&self.selected[..], modifiers.ctrl) else {
+            return None;
+        };
+        let element = self.element(*id)?;
+        Some((element, selection::hit_handle(element, point)?))
     }
 
     pub(in crate::draw) fn pointer_down(
@@ -216,11 +238,8 @@ impl Editor {
                 true
             }
             Primitive::Select => {
-                if !modifiers.ctrl
-                    && let [id] = self.selected[..]
-                    && let Some(element) = self.element(id)
-                    && let Some(handle) = selection::hit_handle(element, point)
-                {
+                if let Some((element, handle)) = self.grabbed_handle(point, modifiers) {
+                    let id = element.id;
                     let tool =
                         ToolDefinition::preset(&self.tools, &element.preset, Primitive::Text);
                     let range = self.tools[tool.0].size_range;
@@ -243,25 +262,27 @@ impl Editor {
                     }));
                     return true;
                 }
-                let hit = self.hit_test(point);
-                if modifiers.ctrl {
-                    if let Some(id) = hit {
-                        if let Some(index) =
-                            self.selected.iter().position(|selected| *selected == id)
-                        {
-                            self.selected.remove(index);
-                        } else {
-                            self.selected.push(id);
-                        }
-                        return true;
+                let Some(id) = self.hit_test(point) else {
+                    // Ctrl adds to the selection, which a plain press replaces.
+                    let changed = !modifiers.ctrl && !self.selected.is_empty();
+                    if !modifiers.ctrl {
+                        self.selected.clear();
                     }
-                    return previous;
-                }
-                let Some(id) = hit else {
-                    let changed = !self.selected.is_empty();
-                    self.selected.clear();
+                    self.interaction = Some(Interaction::Marquee {
+                        start: point,
+                        current: point,
+                        initial: self.selected.clone(),
+                    });
                     return previous | changed;
                 };
+                if modifiers.ctrl {
+                    if let Some(index) = self.selected.iter().position(|selected| *selected == id) {
+                        self.selected.remove(index);
+                    } else {
+                        self.selected.push(id);
+                    }
+                    return true;
+                }
                 if !self.selected.contains(&id) {
                     self.selected.clear();
                     self.selected.push(id);
@@ -290,11 +311,25 @@ impl Editor {
                 *current_modifiers = modifiers;
                 true
             }
-            Some(Interaction::Moving { current, .. }) => {
+            Some(Interaction::Moving { start, current, .. }) => {
+                // A click keeps its chrome and position until the pointer leaves the threshold.
+                if current == start && start.distance_squared(point) < DRAG_THRESHOLD.powi(2) {
+                    return false;
+                }
                 *current = point;
                 true
             }
             Some(Interaction::Resizing(resize)) => resize.update(point, modifiers),
+            Some(Interaction::Marquee {
+                start,
+                current,
+                initial,
+            }) => {
+                *current = point;
+                let (area, initial) = (Bounds::from_points([*start, point]), initial.clone());
+                self.selected = self.marquee_selection(initial, area);
+                true
+            }
             Some(Interaction::Erasing { previous, size, .. }) => {
                 let start = std::mem::replace(previous, point);
                 let size = *size;
@@ -346,8 +381,13 @@ impl Editor {
                 }
                 true
             }
-            Some(Interaction::Moving { ids, start, .. }) => {
-                if point != start {
+            Some(Interaction::Moving {
+                ids,
+                start,
+                current,
+            }) => {
+                // A release within the drag threshold leaves the selection in place.
+                if current != start && point != start {
                     self.document.update(false, ids, |element| {
                         Some((element.kind.translated(point - start), element.style))
                     });
@@ -365,6 +405,7 @@ impl Editor {
             Some(Interaction::Erasing { previous, size, .. }) => {
                 self.erase_between(previous, point, size)
             }
+            Some(Interaction::Marquee { .. }) => true,
             interaction => {
                 self.interaction = interaction;
                 false
@@ -372,9 +413,16 @@ impl Editor {
         }
     }
 
-    pub(crate) fn cursor(&self, point: Point, tool_override: ToolOverride) -> Cursor {
+    /// The cursor at `point` and, when hovering applies, the topmost unselected element the idle
+    /// select tool would pick there. Hovering does not apply during interactions or over handles.
+    pub(crate) fn pointer_feedback(
+        &self,
+        point: Point,
+        modifiers: Modifiers,
+        tool_override: ToolOverride,
+    ) -> (Cursor, Option<Option<ElementId>>) {
         let effective_id = self.effective_tool(tool_override);
-        let cursor = self.default_cursor(point, tool_override);
+        let (cursor, hovered) = self.default_cursor(point, modifiers, tool_override);
         let cursor_tool = match &self.interaction {
             Some(
                 Interaction::Freehand(tool, _)
@@ -390,28 +438,38 @@ impl Editor {
                 Some(Interaction::Freehand(..) | Interaction::Drawing { .. })
             )
         {
-            return Cursor::Hidden;
+            return (Cursor::Hidden, hovered);
         }
-        match cursor {
+        let cursor = match cursor {
             Cursor::Hidden | Cursor::Tool(_) if visible => Cursor::Shape(CursorHint::Crosshair),
             _ => cursor,
-        }
+        };
+        (cursor, hovered)
     }
 
-    fn default_cursor(&self, point: Point, tool_override: ToolOverride) -> Cursor {
+    fn default_cursor(
+        &self,
+        point: Point,
+        modifiers: Modifiers,
+        tool_override: ToolOverride,
+    ) -> (Cursor, Option<Option<ElementId>>) {
         if let Some(Interaction::Erasing { tool, .. }) = &self.interaction {
-            return self.tool_cursor(*tool);
+            return (self.tool_cursor(*tool), None);
         }
         let effective_id = self.effective_tool(tool_override);
         let effective_tool = self.tools[effective_id.0].primitive;
         if tool_override != ToolOverride::None && effective_tool == Primitive::Eraser {
-            return self.tool_cursor(effective_id);
+            return (self.tool_cursor(effective_id), None);
         }
-        Cursor::Shape(match &self.interaction {
-            Some(Interaction::Resizing(resize)) => selection::cursor(resize.handle),
-            Some(Interaction::Freehand(..)) => return Cursor::Hidden,
-            Some(Interaction::Drawing { .. }) => CursorHint::Crosshair,
-            Some(Interaction::Moving { .. }) => CursorHint::Move,
+        let hint = match &self.interaction {
+            Some(Interaction::Resizing(resize)) => {
+                selection::cursor(resize.handle, &resize.original.kind)
+            }
+            Some(Interaction::Freehand(..)) => return (Cursor::Hidden, None),
+            Some(Interaction::Drawing { .. } | Interaction::Marquee { .. }) => {
+                CursorHint::Crosshair
+            }
+            Some(Interaction::Moving { .. }) => CursorHint::Grabbing,
             Some(Interaction::EditingText(..)) => CursorHint::Text,
             _ if self.picker.is_some() => CursorHint::Crosshair,
             _ => match effective_tool {
@@ -421,24 +479,28 @@ impl Editor {
                 | Primitive::Triangle
                 | Primitive::Rectangle
                 | Primitive::Ellipse => CursorHint::Crosshair,
-                Primitive::Pen | Primitive::Eraser => return self.tool_cursor(effective_id),
+                Primitive::Pen | Primitive::Eraser => {
+                    return (self.tool_cursor(effective_id), None);
+                }
                 Primitive::Select => {
-                    let element = match self.selected[..] {
-                        [id] => self.element(id),
-                        _ => None,
-                    };
-                    match element.map(|element| (element, selection::hit_handle(element, point))) {
-                        Some((_, Some(handle))) => selection::cursor(handle),
-                        Some((element, None))
-                            if element.hit_test(point, 1.0, self.presentation_settings) =>
-                        {
-                            CursorHint::Move
-                        }
-                        _ => CursorHint::Crosshair,
+                    if let Some((element, handle)) = self.grabbed_handle(point, modifiers) {
+                        return (
+                            Cursor::Shape(selection::cursor(handle, &element.kind)),
+                            None,
+                        );
                     }
+                    let hit = self.hit_test(point);
+                    let hint = if hit.is_some() {
+                        CursorHint::Grab
+                    } else {
+                        CursorHint::Crosshair
+                    };
+                    let hovered = hit.filter(|id| !self.selected.contains(id));
+                    return (Cursor::Shape(hint), Some(hovered));
                 }
             },
-        })
+        };
+        (Cursor::Shape(hint), None)
     }
 
     fn tool_cursor(&self, id: crate::tool::ToolId) -> Cursor {

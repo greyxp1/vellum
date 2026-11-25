@@ -5,8 +5,8 @@ mod picker;
 mod text;
 
 use crate::text::TextSpec;
+pub(crate) use geometry::{Contour, Geometry, LocalGeometry};
 use geometry::{DrawCommand, Paint};
-pub(crate) use geometry::{Geometry, LocalGeometry};
 pub(crate) use text::contrasting_color;
 
 use kurbo::Affine;
@@ -32,11 +32,14 @@ pub(crate) struct Viewport {
 pub(crate) enum SceneItem<'a> {
     Geometry(Cow<'a, Geometry>, [f32; 2], f32),
     Text(TextSpec<'a>, f32),
+    /// Traces the next item beneath it, so later annotations cover both.
+    Contour(&'a Contour),
     Feedback(TextSpec<'a>),
 }
 
 pub(crate) struct Previews<'a> {
     pub annotations: &'a [Geometry],
+    pub contours: &'a [Contour],
     pub decorations: &'a [Geometry],
     pub cursor: Option<Geometry>,
 }
@@ -247,6 +250,7 @@ impl WgpuState {
         } = viewport;
         let empty = items.is_empty()
             && previews.annotations.is_empty()
+            && previews.contours.is_empty()
             && previews.decorations.is_empty()
             && previews.cursor.is_none()
             && picker.is_none()
@@ -342,6 +346,12 @@ impl WgpuState {
             scene.set_transform(scene_transform);
             this.append_annotations(committed, previews.annotations, scene_transform, overlap);
             let scene = &mut this.main_scene;
+            for contour in previews.contours {
+                append_contour(scene, contour, is_srgb);
+                if contour.cover {
+                    replay_geometry(scene, &contour.ink, is_srgb);
+                }
+            }
             for geometry in previews.decorations {
                 replay_geometry(scene, geometry, is_srgb);
             }
@@ -451,42 +461,32 @@ impl WgpuState {
 
     // Appends committed items and live previews with grouped shadows, or per-item shadows when
     // `shadow_overlap` is `Some(true)`. `None` disables shadows.
-    fn append_annotations(
+    fn append_annotations<'a>(
         &mut self,
-        items: &[SceneItem<'_>],
-        previews: &[Geometry],
+        items: &[SceneItem<'a>],
+        previews: &'a [Geometry],
         scene_transform: Affine,
         shadow_overlap: Option<bool>,
     ) {
+        let previews: Vec<_> = previews
+            .iter()
+            .map(|geometry| SceneItem::Geometry(Cow::Borrowed(geometry), [0.0; 2], 1.0))
+            .collect();
         let (text, mut target) = self.text_target();
         if shadow_overlap == Some(false) {
             target.scene.push_filter_layer(shadow_filter(2.0, false));
         }
-        let mut append = |item: &SceneItem<'_>| {
-            let (SceneItem::Geometry(_, _, opacity) | SceneItem::Text(_, opacity)) = item else {
-                return;
-            };
-            let layer = annotation_layer(target.scene, *opacity, shadow_overlap == Some(true));
-            match item {
-                SceneItem::Geometry(geometry, [0.0, 0.0], _) => {
-                    replay_geometry(target.scene, geometry, target.is_srgb);
-                }
-                SceneItem::Geometry(geometry, [x, y], _) => {
-                    let offset = Affine::translate((f64::from(*x), f64::from(*y)));
-                    target.scene.set_transform(scene_transform * offset);
-                    replay_geometry(target.scene, geometry, target.is_srgb);
-                    target.scene.set_transform(scene_transform);
-                }
-                SceneItem::Text(spec, _) => spec.append_to_scene(&mut target, text),
-                SceneItem::Feedback(_) => {}
-            }
-            if layer {
-                target.scene.pop_layer();
-            }
-        };
-        items.iter().for_each(&mut append);
-        for geometry in previews {
-            append(&SceneItem::Geometry(Cow::Borrowed(geometry), [0.0; 2], 1.0));
+        let separate = shadow_overlap == Some(true);
+        let mut contour = None;
+        for item in items.iter().chain(&previews) {
+            append_item(
+                &mut target,
+                text,
+                &mut contour,
+                item,
+                scene_transform,
+                separate,
+            );
         }
         if shadow_overlap == Some(false) {
             target.scene.pop_layer();
@@ -497,6 +497,58 @@ impl WgpuState {
         if let Some(picker) = &mut self.picker {
             picker.release(&mut self.texture_bindings);
         }
+    }
+}
+
+// Appends an annotation, tracing it with a preceding contour item.
+fn append_item<'a>(
+    target: &mut text::TextTarget<'_>,
+    text: &mut TextState,
+    contour: &mut Option<&'a Contour>,
+    item: &SceneItem<'a>,
+    scene_transform: Affine,
+    shadow: bool,
+) {
+    if let SceneItem::Contour(next) = item {
+        *contour = Some(*next);
+    }
+    let (SceneItem::Geometry(_, _, opacity) | SceneItem::Text(_, opacity)) = item else {
+        return;
+    };
+    let layer = annotation_layer(target.scene, *opacity, shadow);
+    // Inside the annotation's layer so its own shadow does not cover the contour.
+    if let Some(contour) = contour.take() {
+        append_contour(target.scene, contour, target.is_srgb);
+    }
+    match item {
+        SceneItem::Geometry(geometry, [0.0, 0.0], _) => {
+            replay_geometry(target.scene, geometry, target.is_srgb);
+        }
+        SceneItem::Geometry(geometry, [x, y], _) => {
+            let offset = Affine::translate((f64::from(*x), f64::from(*y)));
+            target.scene.set_transform(scene_transform * offset);
+            replay_geometry(target.scene, geometry, target.is_srgb);
+            target.scene.set_transform(scene_transform);
+        }
+        SceneItem::Text(spec, _) => spec.append_to_scene(target, text),
+        SceneItem::Contour(_) | SceneItem::Feedback(_) => {}
+    }
+    if layer {
+        target.scene.pop_layer();
+    }
+}
+
+// Draws the contour shape, cutting translucent ink out of it. Covering ink is drawn by the caller.
+fn append_contour(scene: &mut vello_hybrid::Scene, contour: &Contour, is_srgb: bool) {
+    if !contour.cover {
+        scene.push_opacity_layer(1.0);
+    }
+    replay_geometry(scene, &contour.shape, is_srgb);
+    if !contour.cover {
+        scene.push_blend_layer(peniko::Compose::DestOut.into());
+        replay_geometry(scene, &contour.ink, is_srgb);
+        scene.pop_layer();
+        scene.pop_layer();
     }
 }
 

@@ -41,11 +41,39 @@ impl DrawState {
             .canvas
             .map(|canvas| self.editor.canvas_elements(canvas))
             .unwrap_or_default();
+        let now = std::time::Instant::now();
+        let mut contours = Vec::new();
+        let mut selection = Vec::new();
+        if presentation.interactive {
+            let chrome = self.feedback.is_none();
+            if chrome {
+                let outline = self
+                    .hovered
+                    .and_then(|id| Some((id, self.editor.hover_outline(id)?)));
+                contours.extend(outline);
+            }
+            self.editor
+                .append_selection_geometry(chrome, &mut contours, &mut selection);
+        }
+        let (contour_ids, contours): (Vec<_>, Vec<_>) = contours.into_iter().unzip();
+        // Contours drawn over the annotations would raise theirs above any overlapping annotation
+        // drawn later, so those draw beneath their annotation instead.
+        let inline_contours = contour_ids.iter().zip(&contours).any(|(id, contour)| {
+            let Some(bounds) = contour.shape.bounds() else {
+                return false;
+            };
+            let above = elements.iter().skip_while(|element| element.id != *id);
+            above.skip(1).any(|element| {
+                let overhang = element.kind.ink_overhang(element.style);
+                let element_bounds = kurbo::Rect::from(element.bounds.expanded(overhang));
+                self.editor.annotation_remaining(element, now) > 0.0
+                    && element_bounds.intersect(bounds).area() > 0.0
+            })
+        });
         // Committed items are cacheable while none of them animates or follows a gesture.
-        let mut cacheable = presentation.interactive && active_text.is_none();
+        let mut cacheable = presentation.interactive && active_text.is_none() && !inline_contours;
         let items = {
             let mut items = Vec::with_capacity(elements.len());
-            let now = std::time::Instant::now();
             for element in elements {
                 let remaining = self.editor.annotation_remaining(element, now);
                 if remaining <= 0.0 {
@@ -70,6 +98,11 @@ impl DrawState {
                     continue;
                 }
                 cacheable &= remaining >= 1.0;
+                if inline_contours
+                    && let Some(index) = contour_ids.iter().position(|id| *id == element.id)
+                {
+                    items.push(SceneItem::Contour(&contours[index]));
+                }
                 let ElementKind::Text {
                     origin,
                     text,
@@ -154,10 +187,7 @@ impl DrawState {
                 ));
             });
         }
-        if presentation.interactive {
-            self.editor
-                .append_selection_geometry(self.feedback.is_none(), &mut previews);
-        }
+        previews.append(&mut selection);
 
         let picker = presentation
             .interactive
@@ -173,6 +203,7 @@ impl DrawState {
             &items,
             Previews {
                 annotations,
+                contours: if inline_contours { &[] } else { &contours },
                 decorations,
                 cursor,
             },

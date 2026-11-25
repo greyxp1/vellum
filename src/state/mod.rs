@@ -315,6 +315,8 @@ impl State {
             self.apply_action(action);
         }
         if self.draw.handle_timeouts(now) {
+            // Fades and expiring feedback can change what lies under a still pointer.
+            self.refresh_cursor();
             self.request_render();
         }
         if self.wayland.outputs.iter().any(|(id, output)| {
