@@ -21,13 +21,16 @@ use crate::config::Property;
 pub(crate) use self::editor::Action;
 pub(crate) use self::editor::Editor;
 use self::editor::EditorEffect;
-pub(crate) use self::scene::{ElementId, Point, Style};
+pub(crate) use self::scene::{ElementId, Point, Shadow, Style};
 pub(crate) use self::selection::CursorHint;
 use self::text_edit::TextEdit;
 pub(crate) use self::text_edit::{
     CursorMove, Preedit, PreeditHint, PreeditSpan, TextInputBatch, TextInputSnapshot,
 };
 use crate::tool::Primitive;
+
+// Room for annotation and cursor shadows.
+const SHADOW_MARGIN: f64 = 10.0;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum ToolOverride {
@@ -126,8 +129,7 @@ pub(crate) struct DrawState {
     hovered: Option<ElementId>,
     hover_clear_at: Option<Instant>,
     fade_frame: Option<Instant>,
-    shadows: bool,
-    shadow_overlap: bool,
+    cursor_shadow: bool,
     // Changes with committed annotations so outputs can reuse their last rendering.
     committed_revision: u64,
 }
@@ -184,8 +186,7 @@ impl DrawState {
             hovered: None,
             hover_clear_at: None,
             fade_frame: None,
-            shadows: settings.annotation_shadows,
-            shadow_overlap: settings.annotation_shadow_overlap,
+            cursor_shadow: settings.annotation_shadow != Shadow::None,
             committed_revision: 0,
         }
     }
@@ -193,8 +194,7 @@ impl DrawState {
     pub(crate) fn reload(&mut self, settings: &crate::config::Settings) {
         self.editor.reload(settings);
         self.feedback_duration = settings.feedback_duration;
-        self.shadows = settings.annotation_shadows;
-        self.shadow_overlap = settings.annotation_shadow_overlap;
+        self.cursor_shadow = settings.annotation_shadow != Shadow::None;
         self.feedback = None;
         self.tool_cursor = None;
         self.set_hovered(None);
@@ -455,14 +455,9 @@ impl DrawState {
         true
     }
 
-    fn shadow_margin(&self) -> f64 {
-        if self.shadows { 10.0 } else { 1.0 }
-    }
-
     fn damage_shadowed(&mut self, bounds: Option<kurbo::Rect>) {
         if let Some(bounds) = bounds {
-            let margin = self.shadow_margin();
-            self.damage_region(bounds.inflate(margin, margin));
+            self.damage_region(bounds.inflate(SHADOW_MARGIN, SHADOW_MARGIN));
         }
     }
 

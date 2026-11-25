@@ -4,6 +4,7 @@ pub(crate) use gpu::GpuContext;
 mod picker;
 mod text;
 
+use crate::draw::Shadow;
 use crate::text::TextSpec;
 pub(crate) use geometry::{Contour, Geometry, LocalGeometry};
 use geometry::{DrawCommand, Paint};
@@ -22,23 +23,33 @@ pub(crate) struct Viewport {
     pub origin: [f32; 2],
     pub scale: [f64; 2],
     pub background: Option<crate::Rgba>,
-    pub shadows: bool,
-    pub shadow_overlap: bool,
+    pub cursor_shadow: bool,
     pub interactive: bool,
     // Identifies the committed items so unchanged frames reuse their rendering.
     pub revision: Option<u64>,
 }
 
+/// Annotations carry their offset or opacity and shadow.
 pub(crate) enum SceneItem<'a> {
-    Geometry(Cow<'a, Geometry>, [f32; 2], f32),
-    Text(TextSpec<'a>, f32),
+    Geometry(Cow<'a, Geometry>, [f32; 2], f32, Shadow),
+    Text(TextSpec<'a>, f32, Shadow),
     /// Traces the next item beneath it, so later annotations cover both.
     Contour(&'a Contour),
     Feedback(TextSpec<'a>),
 }
 
+impl SceneItem<'_> {
+    fn shadow(&self) -> Option<Shadow> {
+        match self {
+            Self::Geometry(.., shadow) | Self::Text(.., shadow) => Some(*shadow),
+            Self::Contour(_) | Self::Feedback(_) => None,
+        }
+    }
+}
+
 pub(crate) struct Previews<'a> {
     pub annotations: &'a [Geometry],
+    pub annotation_shadow: Shadow,
     pub contours: &'a [Contour],
     pub decorations: &'a [Geometry],
     pub cursor: Option<Geometry>,
@@ -62,8 +73,8 @@ pub(crate) struct WgpuState {
     texture_bindings: vello_hybrid::TextureBindings,
 }
 
-// Revision, target size, origin and scale bits, and shadow overlap.
-type AnnotationKey = (u64, [u16; 2], [u32; 2], [u64; 2], bool);
+// Revision, target size, and origin and scale bits.
+type AnnotationKey = (u64, [u16; 2], [u32; 2], [u64; 2]);
 
 impl WgpuState {
     pub(crate) fn size(&self) -> [u32; 2] {
@@ -243,8 +254,7 @@ impl WgpuState {
             origin: viewport_origin,
             scale,
             background,
-            shadows,
-            shadow_overlap,
+            cursor_shadow,
             interactive,
             revision,
         } = viewport;
@@ -267,18 +277,18 @@ impl WgpuState {
             self.surface_config.width as u16,
             self.surface_config.height as u16,
         ];
-        let annotated = items
-            .iter()
-            .any(|item| !matches!(item, SceneItem::Feedback(_)));
-        if (!interactive || !annotated || !shadows) && self.annotation_cache.take().is_some() {
+        // Caching spares unchanged annotations their shadow filters.
+        let cacheable = interactive
+            && items
+                .iter()
+                .any(|item| item.shadow().is_some_and(|shadow| shadow != Shadow::None));
+        if !cacheable && self.annotation_cache.take().is_some() {
             self.texture_bindings.remove(ANNOTATION_CACHE_TEXTURE);
         }
-        let cache_key = revision
-            .filter(|_| interactive && annotated && shadows)
-            .map(|revision| {
-                let (origin, scale) = (viewport_origin.map(f32::to_bits), scale.map(f64::to_bits));
-                (revision, size, origin, scale, shadow_overlap)
-            });
+        let cache_key = revision.filter(|_| cacheable).map(|revision| {
+            let (origin, scale) = (viewport_origin.map(f32::to_bits), scale.map(f64::to_bits));
+            (revision, size, origin, scale)
+        });
         let Some(output) = self.acquire_frame()? else {
             return Ok(false);
         };
@@ -303,8 +313,7 @@ impl WgpuState {
             };
             self.render_scene(size, &view, |this, _, shadows| {
                 this.main_scene.set_transform(scene_transform);
-                let overlap = shadows.then_some(shadow_overlap);
-                this.append_annotations(items, &[], scene_transform, overlap);
+                this.append_annotations(items, &[], Shadow::None, scene_transform, shadows);
                 Ok(())
             })?;
             self.annotation_cache = Some((key, view));
@@ -315,8 +324,7 @@ impl WgpuState {
             self.main_scene = vello_hybrid::Scene::new(size[0], size[1]);
         }
         let swapchain_view = output.texture.create_view(&Default::default());
-        self.render_scene(size, &swapchain_view, |this, encoder, retry_shadows| {
-            let shadows = shadows && retry_shadows;
+        self.render_scene(size, &swapchain_view, |this, encoder, shadows| {
             let is_srgb = this.surface_config.format.is_srgb();
             let scene = &mut this.main_scene;
             if let Some(color) = background {
@@ -324,10 +332,11 @@ impl WgpuState {
                 scene.set_paint(vello_color(color, is_srgb));
                 scene.fill_rect(&kurbo::Rect::new(0.0, 0.0, width, height));
             }
-            // Cached ink already carries its shadows, so previews draw their grouped shadow
-            // beneath it and only per-item shadows above it.
-            let (committed, overlap) = if cache_key.is_some() {
-                if shadows && !shadow_overlap && !previews.annotations.is_empty() {
+            // Cached ink already carries its shadows, so grouped previews draw their shadow
+            // beneath it and only separate shadows above it.
+            let (committed, preview_shadow) = if cache_key.is_some() {
+                let grouped = previews.annotation_shadow == Shadow::Grouped;
+                if shadows && grouped && !previews.annotations.is_empty() {
                     scene.set_transform(scene_transform);
                     scene.push_filter_layer(shadow_filter(2.0, true));
                     for geometry in previews.annotations {
@@ -339,12 +348,23 @@ impl WgpuState {
                 let quality = peniko::ImageQuality::Low;
                 let cache = ANNOTATION_CACHE_TEXTURE;
                 draw_texture(scene, cache, quality, size, Affine::IDENTITY);
-                (&[][..], (shadows && shadow_overlap).then_some(true))
+                let shadow = if grouped {
+                    Shadow::None
+                } else {
+                    previews.annotation_shadow
+                };
+                (&[][..], shadow)
             } else {
-                (items, shadows.then_some(shadow_overlap))
+                (items, previews.annotation_shadow)
             };
             scene.set_transform(scene_transform);
-            this.append_annotations(committed, previews.annotations, scene_transform, overlap);
+            this.append_annotations(
+                committed,
+                previews.annotations,
+                preview_shadow,
+                scene_transform,
+                shadows,
+            );
             let scene = &mut this.main_scene;
             for contour in previews.contours {
                 append_contour(scene, contour, is_srgb);
@@ -356,14 +376,15 @@ impl WgpuState {
                 replay_geometry(scene, geometry, is_srgb);
             }
             if let Some(cursor) = &previews.cursor {
-                if shadows {
+                let shadow = shadows && cursor_shadow;
+                if shadow {
                     let bounds = cursor.bounds().unwrap_or_default();
                     let radius =
                         (bounds.width().min(bounds.height()) as f32 * 0.2).clamp(0.25, 2.0);
                     scene.push_filter_layer(shadow_filter(radius, false));
                 }
                 replay_geometry(scene, cursor, is_srgb);
-                if shadows {
+                if shadow {
                     scene.pop_layer();
                 }
             }
@@ -459,26 +480,44 @@ impl WgpuState {
         (&mut self.text, target)
     }
 
-    // Appends committed items and live previews with grouped shadows, or per-item shadows when
-    // `shadow_overlap` is `Some(true)`. `None` disables shadows.
+    // Appends committed items and live previews. Grouped annotations share one shadow beneath
+    // all of them, while separate ones cast theirs over annotations below. `shadows` false
+    // disables both.
     fn append_annotations<'a>(
         &mut self,
         items: &[SceneItem<'a>],
         previews: &'a [Geometry],
+        preview_shadow: Shadow,
         scene_transform: Affine,
-        shadow_overlap: Option<bool>,
+        shadows: bool,
     ) {
         let previews: Vec<_> = previews
             .iter()
-            .map(|geometry| SceneItem::Geometry(Cow::Borrowed(geometry), [0.0; 2], 1.0))
+            .map(|geometry| {
+                SceneItem::Geometry(Cow::Borrowed(geometry), [0.0; 2], 1.0, preview_shadow)
+            })
             .collect();
+        let all = || items.iter().chain(&previews);
+        let shadow = |item: &SceneItem<'_>| item.shadow().filter(|_| shadows);
+        let has_grouped = all().any(|item| shadow(item) == Some(Shadow::Grouped));
+        let all_grouped = has_grouped
+            && !all().any(|item| matches!(shadow(item), Some(Shadow::Separate | Shadow::None)));
         let (text, mut target) = self.text_target();
-        if shadow_overlap == Some(false) {
-            target.scene.push_filter_layer(shadow_filter(2.0, false));
+        if has_grouped {
+            target
+                .scene
+                .push_filter_layer(shadow_filter(2.0, !all_grouped));
         }
-        let separate = shadow_overlap == Some(true);
+        // Unless every annotation is grouped, the group casts its shadow in a pass beneath all.
+        if has_grouped && !all_grouped {
+            for item in all().filter(|item| shadow(item) == Some(Shadow::Grouped)) {
+                append_item(&mut target, text, &mut None, item, scene_transform, false);
+            }
+            target.scene.pop_layer();
+        }
         let mut contour = None;
-        for item in items.iter().chain(&previews) {
+        for item in all() {
+            let separate = shadow(item) == Some(Shadow::Separate);
             append_item(
                 &mut target,
                 text,
@@ -488,7 +527,7 @@ impl WgpuState {
                 separate,
             );
         }
-        if shadow_overlap == Some(false) {
+        if all_grouped {
             target.scene.pop_layer();
         }
     }
@@ -512,7 +551,7 @@ fn append_item<'a>(
     if let SceneItem::Contour(next) = item {
         *contour = Some(*next);
     }
-    let (SceneItem::Geometry(_, _, opacity) | SceneItem::Text(_, opacity)) = item else {
+    let (SceneItem::Geometry(_, _, opacity, _) | SceneItem::Text(_, opacity, _)) = item else {
         return;
     };
     let layer = annotation_layer(target.scene, *opacity, shadow);
@@ -521,16 +560,16 @@ fn append_item<'a>(
         append_contour(target.scene, contour, target.is_srgb);
     }
     match item {
-        SceneItem::Geometry(geometry, [0.0, 0.0], _) => {
+        SceneItem::Geometry(geometry, [0.0, 0.0], ..) => {
             replay_geometry(target.scene, geometry, target.is_srgb);
         }
-        SceneItem::Geometry(geometry, [x, y], _) => {
+        SceneItem::Geometry(geometry, [x, y], ..) => {
             let offset = Affine::translate((f64::from(*x), f64::from(*y)));
             target.scene.set_transform(scene_transform * offset);
             replay_geometry(target.scene, geometry, target.is_srgb);
             target.scene.set_transform(scene_transform);
         }
-        SceneItem::Text(spec, _) => spec.append_to_scene(target, text),
+        SceneItem::Text(spec, ..) => spec.append_to_scene(target, text),
         SceneItem::Contour(_) | SceneItem::Feedback(_) => {}
     }
     if layer {

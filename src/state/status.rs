@@ -13,7 +13,13 @@ impl StatusField {
     pub(crate) fn is_tool_field(self) -> bool {
         matches!(
             self,
-            Self::Tool | Self::Color | Self::Size | Self::Opacity | Self::Roundness | Self::Filled
+            Self::Tool
+                | Self::Color
+                | Self::Size
+                | Self::Opacity
+                | Self::Roundness
+                | Self::Filled
+                | Self::Shadow
         )
     }
 
@@ -41,6 +47,7 @@ impl StatusField {
             Self::Opacity => "Tool opacity",
             Self::Roundness => "Tool roundness",
             Self::Filled => "Tool fill/background",
+            Self::Shadow => "Tool shadow",
             Self::TextEditing => "Text editing",
             Self::AnnotationsVisible => "Annotations outside drawing mode",
             Self::WhiteboardColor => "Whiteboard color",
@@ -107,10 +114,14 @@ impl State {
             StatusField::Filled if tool.supports_fill() || tool == Primitive::Text => {
                 Value::Boolean(settings.filled)
             }
+            StatusField::Shadow if tool.supports_shadow() => {
+                Value::Text(settings.shadow.name().into())
+            }
             StatusField::Size
             | StatusField::Opacity
             | StatusField::Roundness
-            | StatusField::Filled => Value::Null,
+            | StatusField::Filled
+            | StatusField::Shadow => Value::Null,
         }
     }
 

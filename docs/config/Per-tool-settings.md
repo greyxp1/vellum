@@ -22,6 +22,7 @@
 | `opacity` | Alpha of `default_color` | All except `eraser` and `select` | 0.05–1. |
 | `filled` | `default_fill_shapes` | `triangle`, `rectangle`, `ellipse` | Boolean. |
 | `background` | `false` | `text` | Boolean. Adds an automatic black or white background. |
+| `shadow` | `annotation_shadow` | All except `eraser` and `select` | `"grouped"`, `"separate"`, or `"none"`. |
 | `cursor.visible` | Global setting or preset above | All | Boolean. |
 | `icon` | Matching icon | All | A primitive name, `"marker"`, or a table with an `svg` path relative to the config. |
 | `font.family` | `"sans-serif"` | `text` | Ordered [CSS font-family list](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/font-family#values) |

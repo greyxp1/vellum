@@ -3,7 +3,7 @@
 use super::decorations::{text_cursor_rectangle, text_preedit_span, tool_cursor_geometry};
 use super::editor::LiveElement;
 use super::scene::{self, ElementKind};
-use super::{DrawState, Feedback, Point, TextInputSnapshot};
+use super::{DrawState, Feedback, Point, Shadow, TextInputSnapshot};
 use crate::OutputId;
 use crate::render::{Previews, SceneItem, Viewport, WgpuState};
 use crate::text::TextSpec;
@@ -18,7 +18,7 @@ impl DrawState {
         wgpu: &mut WgpuState,
         before_present: impl FnOnce(Option<TextInputSnapshot<'_>>),
     ) -> Result<(), String> {
-        let margin = self.shadow_margin();
+        let margin = super::SHADOW_MARGIN;
         let Some(damage) = self.outputs.get_mut(&output).filter(|damage| damage.dirty) else {
             return Ok(());
         };
@@ -83,7 +83,7 @@ impl DrawState {
                 }
                 // The element's bounds do not follow uncommitted edits.
                 if let Some(edit) = active_text.filter(|edit| edit.id == Some(element.id)) {
-                    items.push(SceneItem::Text(edit.spec(), 1.0));
+                    items.push(SceneItem::Text(edit.spec(), 1.0, edit.style.shadow));
                     continue;
                 }
                 let live = if active_canvas {
@@ -116,15 +116,16 @@ impl DrawState {
                         element.presentation_geometry(remaining, self.editor.presentation_settings)
                     };
                     let offset = [live.offset.x, live.offset.y];
-                    items.push(SceneItem::Geometry(geometry, offset, opacity));
+                    let shadow = live.style.shadow;
+                    items.push(SceneItem::Geometry(geometry, offset, opacity, shadow));
                     continue;
                 };
                 let origin = *origin + live.offset;
                 let spec = scene::text_spec(text.layout(), origin, live.style, *scale);
-                items.push(SceneItem::Text(spec, remaining));
+                items.push(SceneItem::Text(spec, remaining, live.style.shadow));
             }
             if let Some(edit) = active_text.filter(|edit| edit.id.is_none()) {
-                items.push(SceneItem::Text(edit.spec(), 1.0));
+                items.push(SceneItem::Text(edit.spec(), 1.0, edit.style.shadow));
             }
             let feedback = self.feedback.as_ref().filter(|feedback| {
                 presentation.interactive && viewport.contains(scene::kurbo_point(feedback.anchor))
@@ -162,8 +163,9 @@ impl DrawState {
             })
         };
         let mut previews = Vec::new();
+        let mut annotation_shadow = Shadow::None;
         if active_canvas {
-            self.editor.append_preview_geometry(&mut previews);
+            annotation_shadow = self.editor.append_preview_geometry(&mut previews);
         }
         previews.retain(|geometry| shown(geometry, 10.0));
         let annotation_previews = previews.len();
@@ -203,6 +205,7 @@ impl DrawState {
             &items,
             Previews {
                 annotations,
+                annotation_shadow,
                 contours: if inline_contours { &[] } else { &contours },
                 decorations,
                 cursor,
@@ -210,8 +213,7 @@ impl DrawState {
             picker.as_ref(),
             Viewport {
                 background: presentation.background,
-                shadows: self.shadows,
-                shadow_overlap: self.shadow_overlap,
+                cursor_shadow: self.cursor_shadow,
                 origin: [origin.x, origin.y],
                 scale,
                 interactive: presentation.interactive,

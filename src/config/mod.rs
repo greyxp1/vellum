@@ -14,7 +14,7 @@ use size::SizeRangeConfig;
 
 use crate::Rgba;
 pub(crate) use crate::cli::MIN_OPACITY;
-use crate::draw::Style;
+use crate::draw::{Shadow, Style};
 use crate::tool::{Primitive, ToolId};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -51,8 +51,7 @@ struct FileConfig {
     annotations_visible: Option<bool>,
     whiteboard: WhiteboardConfig,
     default_fill_shapes: bool,
-    annotation_shadows: Option<bool>,
-    annotation_shadow_overlap: bool,
+    annotation_shadow: Shadow,
     presentation: PresentationConfig,
     cursor: CursorVisibility,
     tools: BTreeMap<String, ToolConfig>,
@@ -173,6 +172,7 @@ struct ToolConfig {
     opacity: Option<f32>,
     roundness: Option<f32>,
     filled: Option<bool>,
+    shadow: Option<Shadow>,
     background: Option<bool>,
     font: Option<FontConfig>,
     #[serde(default)]
@@ -227,6 +227,7 @@ pub(crate) struct ToolProperties {
     pub opacity: f32,
     pub roundness: f32,
     pub filled: bool,
+    pub shadow: Shadow,
 }
 
 impl ToolProperties {
@@ -236,6 +237,7 @@ impl ToolProperties {
             color: [r, g, b, self.opacity],
             roundness: self.roundness,
             filled: self.filled,
+            shadow: self.shadow,
         }
     }
 }
@@ -341,8 +343,7 @@ pub(super) struct Settings {
     pub(super) palette: Vec<Rgba>,
     pub(super) feedback_duration: Duration,
     pub(super) presentation: PresentationSettings,
-    pub(super) annotation_shadows: bool,
-    pub(super) annotation_shadow_overlap: bool,
+    pub(super) annotation_shadow: Shadow,
     pub(super) clear_on_cancel: bool,
     pub(super) freeze_on_activate: bool,
     pub(super) annotations_visible: bool,
@@ -435,6 +436,11 @@ impl Settings {
             }
             for (field, configured, supported) in [
                 ("filled", config.filled.is_some(), primitive.supports_fill()),
+                (
+                    "shadow",
+                    config.shadow.is_some(),
+                    primitive.supports_shadow(),
+                ),
                 (
                     "background",
                     config.background.is_some(),
@@ -558,6 +564,7 @@ impl Settings {
                             .filled
                             .unwrap_or(file.default_fill_shapes && primitive.supports_fill())
                     },
+                    shadow: config.shadow.unwrap_or(file.annotation_shadow),
                 },
                 size_range: range,
                 steps,
@@ -619,8 +626,7 @@ impl Settings {
             palette,
             feedback_duration,
             presentation: file.presentation.resolve()?,
-            annotation_shadows: file.annotation_shadows.unwrap_or(true),
-            annotation_shadow_overlap: file.annotation_shadow_overlap,
+            annotation_shadow: file.annotation_shadow,
             clear_on_cancel: file.clear_on_cancel,
             freeze_on_activate: file.freeze_on_activate,
             annotations_visible: file.annotations_visible.unwrap_or(true),

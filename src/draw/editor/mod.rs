@@ -76,6 +76,7 @@ pub(crate) enum Action {
     SelectAll,
     ToggleEraser,
     ToggleFill,
+    CycleShadow,
     Delete,
     Clear,
     Cancel,
@@ -227,6 +228,9 @@ impl Editor {
                     if defaults.filled == properties.filled {
                         properties.filled = old.filled;
                     }
+                    if defaults.shadow == properties.shadow {
+                        properties.shadow = old.shadow;
+                    }
                 }
                 properties
             })
@@ -345,6 +349,11 @@ impl Editor {
                 Action::ToggleEraser => effect.changed = self.toggle_eraser(),
                 Action::ToggleFill => {
                     let adjustment = self.toggle_fill();
+                    effect.changed = adjustment.changed;
+                    effect.feedback = adjustment.feedback;
+                }
+                Action::CycleShadow => {
+                    let adjustment = self.cycle_shadow();
                     effect.changed = adjustment.changed;
                     effect.feedback = adjustment.feedback;
                 }

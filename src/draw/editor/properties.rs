@@ -2,7 +2,7 @@ use super::{Editor, Interaction};
 use crate::Rgba;
 use crate::cli::ToolSetting;
 use crate::config::{Property, ToolDefinition, ToolProperties};
-use crate::draw::scene::{ElementKind, Style, tool_for};
+use crate::draw::scene::{ElementKind, Shadow, Style, tool_for};
 use crate::tool::{Primitive, ToolId};
 
 #[derive(Default)]
@@ -136,10 +136,11 @@ impl Editor {
             ToolSetting::Size { value } => Some((Property::Size, value)),
             ToolSetting::Opacity { value } => Some((Property::Opacity, value)),
             ToolSetting::Roundness { value } => Some((Property::Roundness, value)),
-            ToolSetting::Filled { .. } | ToolSetting::Color { .. } => None,
+            _ => None,
         };
         let supported = match setting {
             ToolSetting::Filled { .. } => primitive.supports_fill() || primitive == Primitive::Text,
+            ToolSetting::Shadow { .. } => primitive.supports_shadow(),
             _ => numeric.is_none_or(|(property, _)| property.supported(primitive)),
         };
         if !supported {
@@ -157,6 +158,8 @@ impl Editor {
             *property.tool_value(properties) = value;
         } else if let ToolSetting::Filled { value } = setting {
             properties.filled = value;
+        } else if let ToolSetting::Shadow { value } = setting {
+            properties.shadow = value;
         } else if let ToolSetting::Color { value } = setting {
             let [r, g, b, alpha] = crate::color_to_srgb(value);
             self.color = [r, g, b];
@@ -202,6 +205,37 @@ impl Editor {
         Adjustment {
             changed: true,
             feedback: Some(fill_label(filled, self.primitive() == Primitive::Text)),
+            ..Default::default()
+        }
+    }
+
+    pub(super) fn cycle_shadow(&mut self) -> Adjustment {
+        let label = |shadow: Shadow| format!("Shadow: {}", shadow.name());
+        if !self.selected.is_empty() {
+            let current = if let Some(Interaction::Resizing(resize)) = &self.interaction {
+                Some(resize.current.style.shadow)
+            } else {
+                self.selected
+                    .iter()
+                    .find_map(|id| self.element(*id))
+                    .map(|element| element.style.shadow)
+            };
+            let shadow = current.unwrap_or_default().next();
+            return self.adjust_selected(false, |_, _, style| {
+                style.shadow = shadow;
+                Some(label(shadow))
+            });
+        }
+        if !self.primitive().supports_shadow() {
+            return Adjustment::default();
+        }
+        let properties = &mut self.tool_properties[self.tool.0];
+        let shadow = properties.shadow.next();
+        properties.shadow = shadow;
+        self.update_live_style(self.tool, |style| style.shadow = shadow);
+        Adjustment {
+            changed: true,
+            feedback: Some(label(shadow)),
             ..Default::default()
         }
     }

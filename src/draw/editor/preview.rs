@@ -1,8 +1,8 @@
 use super::{Editor, Interaction, drawing_kind};
 use crate::draw::picker::{picker_bounds, picker_geometry};
 use crate::draw::scene::{
-    Bounds, Element, ElementId, ElementKind, Point, Style, bounds_for, geometry, text_overhang,
-    text_spec,
+    Bounds, Element, ElementId, ElementKind, Point, Shadow, Style, bounds_for, geometry,
+    text_overhang, text_spec,
 };
 use crate::draw::selection::{self, MARQUEE_WIDTH, OUTLINE_EXTENT};
 use crate::render::{Contour, Geometry};
@@ -58,11 +58,16 @@ impl Editor {
         Some((drawing_kind(*tool, *start, *current, *modifiers), *style))
     }
 
-    pub(in crate::draw) fn append_preview_geometry(&self, output: &mut Vec<Geometry>) {
+    /// Appends the shape being drawn and returns its shadow.
+    pub(in crate::draw) fn append_preview_geometry(&self, output: &mut Vec<Geometry>) -> Shadow {
         if let Some(Interaction::Freehand(_, stroke)) = &self.interaction {
             output.push(stroke.tail_geometry());
+            stroke.style().shadow
         } else if let Some((kind, style)) = self.drawing() {
             output.push(geometry(&kind, style));
+            style.shadow
+        } else {
+            Shadow::None
         }
     }
 

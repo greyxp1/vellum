@@ -48,6 +48,10 @@ impl Primitive {
         !matches!(self, Self::Eraser | Self::Select)
     }
 
+    pub(crate) fn supports_shadow(self) -> bool {
+        !matches!(self, Self::Eraser | Self::Select)
+    }
+
     pub(crate) fn supports_roundness(self) -> bool {
         matches!(
             self,
@@ -88,6 +92,35 @@ impl From<Primitive> for Icon {
             Primitive::Text => Self::Text,
             Primitive::Eraser => Self::Eraser,
             Primitive::Select => Self::Select,
+        }
+    }
+}
+
+/// Grouped annotations share one shadow beneath all of them, while separate ones cast
+/// theirs over annotations below.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize, clap::ValueEnum)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Shadow {
+    #[default]
+    Grouped,
+    Separate,
+    None,
+}
+
+impl Shadow {
+    pub(crate) fn next(self) -> Self {
+        match self {
+            Self::Grouped => Self::Separate,
+            Self::Separate => Self::None,
+            Self::None => Self::Grouped,
+        }
+    }
+
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Grouped => "grouped",
+            Self::Separate => "separate",
+            Self::None => "none",
         }
     }
 }

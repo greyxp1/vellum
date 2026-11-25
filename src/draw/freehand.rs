@@ -249,6 +249,10 @@ impl LiveStroke {
         true
     }
 
+    pub fn style(&self) -> Style {
+        self.style
+    }
+
     pub fn bounds(&self) -> super::scene::Bounds {
         super::scene::Bounds::from_points(self.points.iter().copied())
             .expanded(self.style.size * 0.5)

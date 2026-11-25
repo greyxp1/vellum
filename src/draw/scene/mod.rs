@@ -9,6 +9,7 @@ pub(super) use shapes::{
 use shapes::{pixel_aligned_segment, shape};
 
 use crate::render::Geometry;
+pub(crate) use crate::tool::Shadow;
 use peniko::Fill;
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -156,6 +157,7 @@ pub struct Style {
     pub color: crate::Rgba,
     pub roundness: f32,
     pub filled: bool,
+    pub shadow: Shadow,
 }
 
 #[derive(Debug, Clone, PartialEq)]

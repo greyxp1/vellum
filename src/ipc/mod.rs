@@ -15,6 +15,7 @@ use rustix::net::{RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, SocketAd
 use crate::cli::Visibility::{Hide, Show, Toggle};
 use crate::cli::WhiteboardCommand::{self as Board, Visibility as BoardView};
 use crate::cli::{self, Command, StatusField, ToolSetting};
+use crate::tool::Shadow;
 
 fn control_socket_addresses() -> Result<[SocketAddr; 2], String> {
     use std::os::unix::ffi::OsStrExt;
@@ -159,6 +160,7 @@ impl Command {
                     ToolSetting::Opacity { value } => ("opacity", value.to_string()),
                     ToolSetting::Roundness { value } => ("roundness", value.to_string()),
                     ToolSetting::Filled { value } => ("filled", value.to_string()),
+                    ToolSetting::Shadow { value } => ("shadow", value.name().to_string()),
                     ToolSetting::Color { value } => ("color", value.to_string()),
                 };
                 format!("set{}={property}={value}", target(tool))
@@ -225,6 +227,9 @@ impl Command {
                     },
                     "filled" => ToolSetting::Filled {
                         value: value.parse().map_err(|_| "invalid fill")?,
+                    },
+                    "shadow" => ToolSetting::Shadow {
+                        value: Shadow::from_str(value, false).map_err(|_| "invalid shadow")?,
                     },
                     "color" => ToolSetting::Color {
                         value: cli::visible_color(value).map_err(|_| "invalid color")?,

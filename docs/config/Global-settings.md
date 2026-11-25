@@ -8,8 +8,7 @@
 | `default_color` | First palette color | Starting [CSS color](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Values/color_value#syntax) from `palette`. |
 | `palette` | `["#E84046", "#EF8F4F", "#EED14D", "#4DD54F", "#0483FA", "#7C58EA", "#EBEBEB", "#141414"]` | 2–12 [CSS colors](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Values/color_value#syntax) with alpha of at least 0.05. |
 | `cursor.visible` | `true` | Show the system cursor. |
-| `annotation_shadows` | `true` | Draw shadows behind annotations. |
-| `annotation_shadow_overlap` | `false` | Allow shadows over other annotations. |
+| `annotation_shadow` | `"grouped"` | Default annotation shadow. `"grouped"` casts one shadow beneath all annotations, `"separate"` casts each over annotations below, and `"none"` disables it. |
 | `whiteboard.color` | `"#EBEBEB"` | Whiteboard background (opaque CSS color). |
 | `feedback_duration_ms` | `500` | Adjustment indicator duration (0–60000 ms). Zero hides it. |
 | `remember_last_tool` | `true` | Keep the selected tool between drawing sessions. |

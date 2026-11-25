@@ -2,6 +2,8 @@ use std::path::PathBuf;
 
 use color::DynamicColor;
 
+use crate::tool::Shadow;
+
 pub(crate) const MAX_COMMAND_SIZE: usize = 8192;
 
 #[derive(clap::Parser)]
@@ -158,6 +160,11 @@ pub(crate) enum ToolSetting {
         #[arg(action = clap::ArgAction::Set)]
         value: bool,
     },
+    /// Annotation shadow
+    Shadow {
+        #[arg(value_enum)]
+        value: Shadow,
+    },
     /// Change the shared drawing color. Translucent colors also set tool opacity where supported
     Color {
         #[arg(value_parser = visible_color)]
@@ -211,6 +218,8 @@ pub(crate) enum StatusField {
     Roundness,
     /// Shape fill or text background
     Filled,
+    /// Annotation shadow
+    Shadow,
     /// Editing a text annotation
     TextEditing,
     /// Keep annotations visible when inactive
