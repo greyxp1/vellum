@@ -250,6 +250,8 @@ pub(in crate::draw) fn text_overhang(style: Style, [x, y]: [f32; 2]) -> f32 {
 #[derive(Debug)]
 pub struct Element {
     pub id: ElementId,
+    /// Stacking position, unique like `id`. Reordering only exchanges orders between elements.
+    pub order: ElementId,
     pub preset: Arc<str>,
     pub kind: ElementKind,
     pub style: Style,
@@ -323,6 +325,7 @@ impl Element {
         };
         Self {
             id,
+            order: id,
             preset,
             kind,
             style,
@@ -392,6 +395,24 @@ impl Element {
                 .presentation_geometry(remaining, settings)
                 .0
                 .intersects_rect(area.into())
+    }
+
+    /// The painted shape stacking overlaps compare, covering text with its box.
+    pub(super) fn overlap_geometry(
+        &self,
+        remaining: f32,
+        settings: PresentationSettings,
+    ) -> Cow<'_, Geometry> {
+        if let ElementKind::Text {
+            origin,
+            text,
+            scale,
+        } = &self.kind
+        {
+            let path = text_spec(text.layout(), *origin, self.style, *scale).box_path();
+            return Cow::Owned(Geometry::new(path, Fill::NonZero, self.style.color));
+        }
+        self.presentation_geometry(remaining, settings).0
     }
 
     pub(super) fn hit_test(

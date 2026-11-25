@@ -180,9 +180,8 @@ impl Editor {
             let enable = if let Some(Interaction::Resizing(resize)) = &self.interaction {
                 !resize.current.style.filled
             } else {
-                self.selected
-                    .iter()
-                    .filter_map(|id| self.element(*id))
+                self.document
+                    .elements_in(&self.selected)
                     .filter(|element| supports_fill(&element.kind))
                     .any(|element| !element.style.filled)
             };

@@ -1,6 +1,7 @@
 use std::time::{Duration, Instant};
 
 use super::{Editor, HistoryEntry, Interaction};
+use crate::draw::history::apply as apply_history;
 use crate::draw::scene::{Bounds, Element, ElementId, ElementKind, Point, Style};
 use crate::draw::text_edit::TextEdit;
 use crate::render::Geometry;
@@ -181,17 +182,93 @@ impl Editor {
             return self.document.clear();
         }
         selected.sort_unstable();
-        let start = self.document.element_index(selected[0]).unwrap();
-        let end = self
-            .document
-            .element_index(*selected.last().unwrap())
-            .unwrap();
         cancelled
             | self.remove_elements(
-                start..=end,
+                ..,
                 |element| selected.binary_search(&element.id).is_ok(),
                 false,
             )
+    }
+
+    /// Moves the selection past the nearest overlapping annotation, or past every annotation with
+    /// `all`, keeping the relative order of selected annotations.
+    pub(super) fn reorder(&mut self, forward: bool, all: bool) -> bool {
+        let elements = &self.document.elements;
+        if self.selected.is_empty() || elements.len() < 2 {
+            return false;
+        }
+        let now = Instant::now();
+        let ids = super::sorted(self.selected.iter().copied());
+        let selected: Vec<_> = elements
+            .iter()
+            .map(|element| ids.binary_search(&element.id).is_ok())
+            .collect();
+        let visible: Vec<_> = elements
+            .iter()
+            .map(|element| {
+                let remaining = self.annotation_remaining(element, now);
+                let overhang = element.kind.ink_overhang(element.style);
+                (remaining > 0.0).then(|| (element.bounds.expanded(overhang), remaining))
+            })
+            .collect();
+        let shape = |index: usize, remaining| {
+            elements[index].overlap_geometry(remaining, self.presentation_settings)
+        };
+        let overlaps = |target: usize, others: std::ops::Range<usize>| {
+            let Some((bounds, remaining)) = visible[target] else {
+                return false;
+            };
+            let target_shape = std::cell::OnceCell::new();
+            others.into_iter().any(|index| {
+                selected[index]
+                    && visible[index].is_some_and(|(other, other_remaining)| {
+                        other.intersects(bounds)
+                            && target_shape
+                                .get_or_init(|| shape(target, remaining))
+                                .intersects_geometry(&shape(index, other_remaining))
+                    })
+            })
+        };
+        let len = elements.len();
+        // Selected annotations on the near side of the target move just past it.
+        let target = if all {
+            Some(if forward { len - 1 } else { 0 })
+        } else if forward {
+            (0..len).find(|&index| !selected[index] && overlaps(index, 0..index))
+        } else {
+            (0..len)
+                .rev()
+                .find(|&index| !selected[index] && overlaps(index, index + 1..len))
+        };
+        let Some(target) = target else {
+            return false;
+        };
+        let (near, far) = if forward {
+            (0..target + 1, target + 1..len)
+        } else {
+            (target..len, 0..target)
+        };
+        let moved = near.clone().filter(|&index| selected[index]);
+        let stayed = near.filter(|&index| !selected[index]);
+        let indices: Vec<_> = if forward {
+            stayed.chain(moved).chain(far).collect()
+        } else {
+            far.chain(moved).chain(stayed).collect()
+        };
+        // Elements exchange the orders of the slots they move into.
+        let reordered: Vec<_> = indices
+            .into_iter()
+            .zip(elements.iter().map(|element| element.order))
+            .filter(|&(index, order)| elements[index].order != order)
+            .map(|(index, order)| (elements[index].id, order))
+            .collect();
+        if reordered.is_empty() {
+            return false;
+        }
+        let document = &mut self.document;
+        let previous = apply_history(HistoryEntry::Reorder(reordered), &mut document.elements);
+        document.history.record(previous, false);
+        true
     }
 
     fn remove_elements(
@@ -208,11 +285,11 @@ impl Editor {
         if removed.is_empty() {
             return false;
         }
+        let ids = super::sorted(removed.iter().map(|element| element.id));
+        self.selected.retain(|id| ids.binary_search(id).is_err());
         self.document
             .history
             .record(HistoryEntry::Remove(removed), merge);
-        self.selected
-            .retain(|&id| self.document.element_index(id).is_some());
         true
     }
 

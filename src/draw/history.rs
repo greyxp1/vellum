@@ -7,6 +7,8 @@ pub(super) enum Entry {
     Remove(Vec<Element>),
     Update(Vec<(ElementId, ElementKind, Style)>),
     Clear(Vec<Element>),
+    /// Previous stacking orders of the reordered elements.
+    Reorder(Vec<(ElementId, ElementId)>),
 }
 
 #[derive(Default)]
@@ -27,6 +29,10 @@ impl History {
                 Entry::Update(updates) => {
                     updates.retain(|(id, ..)| expired.binary_search(id).is_err());
                     !updates.is_empty()
+                }
+                Entry::Reorder(orders) => {
+                    orders.retain(|(id, _)| expired.binary_search(id).is_err());
+                    !orders.is_empty()
                 }
                 Entry::Remove(elements) | Entry::Clear(elements) => {
                     elements.retain(|element| expired.binary_search(&element.id).is_err());
@@ -82,20 +88,17 @@ impl History {
     }
 }
 
-fn apply(entry: Entry, elements: &mut Vec<Element>) -> Entry {
+/// Applies `entry` and returns its inverse.
+pub(super) fn apply(entry: Entry, elements: &mut Vec<Element>) -> Entry {
     match entry {
         Entry::Insert(inserted) if elements.last().is_some_and(|last| inserted == [last.id]) => {
             Entry::Remove(vec![elements.pop().unwrap()])
         }
         Entry::Insert(mut inserted) => {
             inserted.sort_unstable();
-            let start = elements.partition_point(|element| element.id < inserted[0]);
-            let end = elements.partition_point(|element| element.id <= *inserted.last().unwrap());
             Entry::Remove(
                 elements
-                    .extract_if(start..end, |element| {
-                        inserted.binary_search(&element.id).is_ok()
-                    })
+                    .extract_if(.., |element| inserted.binary_search(&element.id).is_ok())
                     .collect(),
             )
         }
@@ -104,26 +107,28 @@ fn apply(entry: Entry, elements: &mut Vec<Element>) -> Entry {
                 element.restart_fade();
             }
             let inserted: Vec<_> = removed.iter().map(|element| element.id).collect();
-            let first = *inserted.iter().min().unwrap();
-            let start = elements.partition_point(|element| element.id < first);
+            let first = removed.iter().map(|element| element.order).min().unwrap();
+            let start = elements.partition_point(|element| element.order < first);
             elements.extend(removed);
-            // IDs preserve drawing order across eraser motions and canvas switches.
-            elements[start..].sort_unstable_by_key(|element| element.id);
+            // Orders preserve stacking across eraser motions and canvas switches.
+            elements[start..].sort_unstable_by_key(|element| element.order);
             Entry::Insert(inserted)
         }
         Entry::Update(updates) => Entry::Update(
-            updates
-                .into_iter()
-                .map(|(id, kind, style)| {
-                    let index = elements
-                        .binary_search_by_key(&id, |element| element.id)
-                        .expect("history element exists");
-                    let element = &mut elements[index];
+            paired(elements, updates, |(id, ..)| *id)
+                .map(|((id, kind, style), element)| {
                     let (kind, style) = element.replace(kind, style);
                     (id, kind, style)
                 })
                 .collect(),
         ),
+        Entry::Reorder(orders) => {
+            let orders = paired(elements, orders, |(id, _)| *id)
+                .map(|((id, order), element)| (id, std::mem::replace(&mut element.order, order)))
+                .collect();
+            elements.sort_unstable_by_key(|element| element.order);
+            Entry::Reorder(orders)
+        }
         Entry::Clear(mut previous) => {
             std::mem::swap(elements, &mut previous);
             for element in elements {
@@ -132,4 +137,21 @@ fn apply(entry: Entry, elements: &mut Vec<Element>) -> Entry {
             Entry::Clear(previous)
         }
     }
+}
+
+/// Pairs each entry with the element of its ID in one pass, since stacking order differs from
+/// ID order once annotations are reordered.
+fn paired<T>(
+    elements: &mut [Element],
+    mut entries: Vec<T>,
+    id: impl Fn(&T) -> ElementId,
+) -> impl Iterator<Item = (T, &mut Element)> {
+    entries.sort_unstable_by_key(&id);
+    let mut targets: Vec<_> = elements
+        .iter_mut()
+        .filter(|element| entries.binary_search_by_key(&element.id, &id).is_ok())
+        .collect();
+    assert_eq!(targets.len(), entries.len(), "history elements exist");
+    targets.sort_unstable_by_key(|element| element.id);
+    entries.into_iter().zip(targets)
 }

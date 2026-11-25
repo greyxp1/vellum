@@ -76,9 +76,9 @@ impl Editor {
                 ids,
                 start,
                 current,
-            }) => ids
-                .iter()
-                .filter_map(|&id| self.element(id))
+            }) => self
+                .document
+                .elements_in(ids)
                 .map(|e| outline_bounds(e.bounds.translated(*current - *start), &e.kind, e.style))
                 .reduce(Bounds::union),
             Some(Interaction::Resizing(resize)) => {
@@ -87,9 +87,8 @@ impl Editor {
             }
             // Contours of annotations entering or leaving the selection extend past the box.
             Some(Interaction::Marquee { start, current, .. }) => self
-                .selected
-                .iter()
-                .filter_map(|&id| self.element(id))
+                .document
+                .elements_in(&self.selected)
                 .map(|e| outline_bounds(e.bounds, &e.kind, e.style))
                 .fold(
                     Bounds::from_points([*start, *current]).expanded(MARQUEE_WIDTH),
@@ -159,7 +158,7 @@ impl Editor {
         {
             return;
         }
-        let elements = self.selected.iter().filter_map(|&id| self.element(id));
+        let elements = self.document.elements_in(&self.selected);
         contours.extend(elements.filter_map(|element| Some((element.id, self.contour(element)?))));
         if let Some(Interaction::Marquee { start, current, .. }) = &self.interaction
             && start != current

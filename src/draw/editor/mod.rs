@@ -24,9 +24,15 @@ struct Document {
 
 impl Document {
     fn element_index(&self, id: ElementId) -> Option<usize> {
+        self.elements.iter().position(|element| element.id == id)
+    }
+
+    /// The elements with `ids` in stacking order, found in one pass since it differs from ID order.
+    fn elements_in(&self, ids: &[ElementId]) -> impl Iterator<Item = &Element> {
+        let ids = sorted(ids.iter().copied());
         self.elements
-            .binary_search_by_key(&id, |element| element.id)
-            .ok()
+            .iter()
+            .filter(move |element| ids.binary_search(&element.id).is_ok())
     }
 
     fn clear(&mut self) -> bool {
@@ -45,17 +51,15 @@ impl Document {
         ids: impl IntoIterator<Item = ElementId>,
         mut change: impl FnMut(&Element) -> Option<(ElementKind, Style)>,
     ) -> bool {
+        let ids = sorted(ids);
         let mut updates = Vec::new();
-        for id in ids {
-            let Some(element) = self
-                .element_index(id)
-                .map(|index| &mut self.elements[index])
-            else {
+        for element in &mut self.elements {
+            if ids.binary_search(&element.id).is_err() {
                 continue;
-            };
+            }
             if let Some((kind, style)) = change(element) {
                 let (kind, style) = element.replace(kind, style);
-                updates.push((id, kind, style));
+                updates.push((element.id, kind, style));
             }
         }
         let changed = !updates.is_empty();
@@ -85,6 +89,10 @@ pub(crate) enum Action {
     Paste,
     PasteText(String),
     ApplyTextInput(TextInputBatch),
+    BringForward,
+    SendBackward,
+    BringToFront,
+    SendToBack,
 }
 
 #[derive(Default)]
@@ -101,7 +109,7 @@ pub(crate) struct Editor {
     color: [f32; 3],
     default_color: [f32; 3],
     tool_wheel: Vec<ToolId>,
-    // IDs increase on insertion; undo restores the original order.
+    // IDs and initial stacking orders increase on insertion.
     document: Document,
     other_document: Document,
     pub(in crate::draw) canvas: super::Canvas,
@@ -351,6 +359,10 @@ impl Editor {
                     }
                 }
                 Action::CommitText => effect.changed = self.commit_text(),
+                Action::BringForward => effect.changed = self.reorder(true, false),
+                Action::SendBackward => effect.changed = self.reorder(false, false),
+                Action::BringToFront => effect.changed = self.reorder(true, true),
+                Action::SendToBack => effect.changed = self.reorder(false, true),
                 // Text commands need an active edit, and the caller owns the clipboard.
                 _ => {}
             }
@@ -523,4 +535,11 @@ fn drawing_kind(
         }
         Primitive::Pen | Primitive::Text | Primitive::Eraser | Primitive::Select => unreachable!(),
     }
+}
+
+/// IDs sorted for membership tests by binary search.
+fn sorted(ids: impl IntoIterator<Item = ElementId>) -> Vec<ElementId> {
+    let mut ids: Vec<_> = ids.into_iter().collect();
+    ids.sort_unstable();
+    ids
 }
