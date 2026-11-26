@@ -17,10 +17,20 @@ pub(crate) struct TextSpec<'a> {
     pub color: [f32; 4],
     pub background_roundness: Option<f32>,
     pub scale: [f32; 2],
+    /// Turns the text around its top left corner.
+    pub rotation: f32,
 }
 
 impl TextSpec<'_> {
-    /// Layout bounds, padded and widened for any background.
+    pub(crate) fn transform(&self) -> kurbo::Affine {
+        if self.rotation == 0.0 {
+            return kurbo::Affine::IDENTITY;
+        }
+        let pivot = (f64::from(self.left), f64::from(self.top));
+        kurbo::Affine::rotate_about(f64::from(self.rotation), pivot)
+    }
+
+    /// Layout bounds before rotation, padded and widened for any background.
     pub(crate) fn bounds(&self) -> kurbo::Rect {
         let [padding_x, padding_y] = if self.background_roundness.is_some() {
             text_padding(self.font_size)
@@ -50,9 +60,10 @@ impl TextSpec<'_> {
         use kurbo::Shape;
         let bounds = self.bounds();
         let roundness = f64::from(self.background_roundness.unwrap_or(0.0));
-        bounds
+        let path = bounds
             .to_rounded_rect(bounds.height() * 0.5 * roundness)
-            .to_path(0.1)
+            .to_path(0.1);
+        self.transform() * path
     }
 
     pub(crate) fn glyph_transform(&self, run: &parley::Run<'_, ()>) -> kurbo::Affine {

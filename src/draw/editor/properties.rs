@@ -1,9 +1,11 @@
-use super::{Editor, Interaction};
+use super::{AdjustmentTarget, Editor, Interaction};
 use crate::Rgba;
 use crate::cli::ToolSetting;
 use crate::config::{Property, ToolDefinition, ToolProperties};
-use crate::draw::scene::{ElementKind, Shadow, Style, tool_for};
+use crate::draw::scene::{Bounds, Element, ElementId, ElementKind, Point, Shadow, Style, tool_for};
+use crate::draw::selection;
 use crate::tool::{Primitive, ToolId};
+use std::f32::consts::TAU;
 
 #[derive(Default)]
 pub(in crate::draw) struct Adjustment {
@@ -262,7 +264,8 @@ impl Editor {
             };
         }
         if !self.selected.is_empty() {
-            if self.adjusted.replace(property) != Some(property) {
+            let target = AdjustmentTarget::Property(property);
+            if self.adjusted.replace(target) != Some(target) {
                 self.document.history.seal();
             }
             let tools = self.tools.clone();
@@ -299,6 +302,72 @@ impl Editor {
             changed,
             feedback: Some(label),
             hit_stop: adjustment.hit_stop,
+        }
+    }
+
+    /// The point `ids` turn around as a rigid group, and the element when there is only one.
+    pub(super) fn rotation_pivot(&self, ids: &[ElementId]) -> Option<(Point, Option<&Element>)> {
+        if let [id] = ids {
+            let element = self.element(*id)?;
+            let center = selection::rotation_center(&element.kind, element.bounds);
+            return Some((center, Some(element)));
+        }
+        let bounds = self.document.elements_in(ids).map(|element| element.bounds);
+        let bounds = bounds.reduce(Bounds::union)?;
+        Some((bounds.min.midpoint(bounds.max), None))
+    }
+
+    /// Turns the selection by `steps` of `step` radians, as a rigid group when several are
+    /// selected. Snapping keeps a single boxed shape on whole steps.
+    pub(in crate::draw) fn rotate_selected(
+        &mut self,
+        steps: f32,
+        step: f32,
+        snap: bool,
+    ) -> Adjustment {
+        if steps == 0.0 || self.selected.is_empty() || self.interaction.is_some() {
+            return Adjustment::default();
+        }
+        if self.adjusted.replace(AdjustmentTarget::Rotation) != Some(AdjustmentTarget::Rotation) {
+            self.document.history.seal();
+        }
+        let Some((center, single)) = self.rotation_pivot(&self.selected) else {
+            return Adjustment::default();
+        };
+        let boxed = single.is_some_and(|element| {
+            matches!(
+                element.kind,
+                ElementKind::Rectangle { .. }
+                    | ElementKind::Ellipse { .. }
+                    | ElementKind::Text { .. }
+            )
+        });
+        let mut angle = None;
+        let changed = self
+            .document
+            .update(true, self.selected.iter().copied(), |element| {
+                let rotation = element.kind.rotation().0 + steps * step;
+                let rotation = if boxed && snap {
+                    selection::snap_rotation(rotation, step)
+                } else {
+                    rotation.rem_euclid(TAU)
+                };
+                angle = Some(rotation);
+                Some((element.kind.with_rotation(rotation, center), element.style))
+            });
+        let feedback = match angle {
+            Some(rotation) if boxed => {
+                format!(
+                    "{}°",
+                    (rotation.to_degrees().round() as i32).rem_euclid(360)
+                )
+            }
+            _ => format!("{:+}°", (steps * step).to_degrees().round() as i32),
+        };
+        Adjustment {
+            changed,
+            feedback: Some(feedback),
+            ..Default::default()
         }
     }
 

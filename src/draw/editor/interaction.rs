@@ -1,10 +1,11 @@
-use super::{Editor, ToolDefinition, drawing_kind};
+use super::{Document, Editor, ToolDefinition, drawing_kind};
 use crate::draw::scene::{Bounds, Element, ElementId, ElementKind, Point, Style, bounds_for};
 use crate::draw::selection::{self, CursorHint, Handle};
 use crate::draw::text_edit::TextEdit;
 use crate::draw::{Cursor, Modifiers, PenMotion, ToolCursor, ToolOverride, freehand};
 use crate::text::text_line_height;
 use crate::tool::Primitive;
+use std::f32::consts::TAU;
 use std::sync::Arc;
 
 const DRAG_THRESHOLD: f32 = 2.0;
@@ -49,13 +50,13 @@ impl Resize {
     /// Recomputes the preview for a pointer position, returning whether it changed.
     fn update(&mut self, point: Point, modifiers: Modifiers) -> bool {
         self.point = point;
-        let delta = point - self.start;
         let original = &self.original;
+        // Resizing works in the unrotated frame of the element.
+        let delta = (point - self.start).rotated(-original.kind.rotation().0, Point::default());
         let resized = if matches!(original.kind, ElementKind::Text { .. }) {
             let mut resized = selection::resize_text(
                 &original.kind,
                 original.style,
-                original.bounds,
                 self.handle,
                 delta,
                 modifiers,
@@ -111,6 +112,53 @@ impl Resize {
     }
 }
 
+/// Turns annotations as a rigid group once the pointer leaves the drag threshold.
+#[derive(Debug)]
+pub(super) struct Rotation {
+    pub(super) ids: Vec<ElementId>,
+    center: Point,
+    /// The rotation of a single annotation, which snapping keeps on whole steps.
+    base: f32,
+    start: Point,
+    point: Point,
+    /// Turned kinds and bounds sorted by ID, empty until the pointer leaves the drag threshold.
+    turned: Vec<(ElementId, ElementKind, Bounds)>,
+}
+
+impl Rotation {
+    /// Recomputes the preview for a pointer position, returning whether it changed.
+    fn update(&mut self, document: &Document, point: Point, snap: bool) -> bool {
+        if !self.dragged() && self.start.distance_squared(point) < DRAG_THRESHOLD.powi(2) {
+            return false;
+        }
+        self.point = point;
+        let turn = selection::drag_turn(self.base, self.center, self.start, point, snap);
+        let mut turned: Vec<_> = document
+            .elements_in(&self.ids)
+            .map(|element| {
+                let rotation = (element.kind.rotation().0 + turn).rem_euclid(TAU);
+                let kind = element.kind.with_rotation(rotation, self.center);
+                let bounds = bounds_for(&kind, element.style);
+                (element.id, kind, bounds)
+            })
+            .collect();
+        turned.sort_unstable_by_key(|(id, ..)| *id);
+        let changed = turned != self.turned;
+        self.turned = turned;
+        changed
+    }
+
+    pub(super) fn dragged(&self) -> bool {
+        !self.turned.is_empty()
+    }
+
+    pub(super) fn turned(&self, id: ElementId) -> Option<(&ElementKind, Bounds)> {
+        let index = self.turned.binary_search_by_key(&id, |(id, ..)| *id).ok()?;
+        let (_, kind, bounds) = &self.turned[index];
+        Some((kind, *bounds))
+    }
+}
+
 #[derive(Debug)]
 pub(super) enum Interaction {
     Freehand(crate::tool::ToolId, freehand::LiveStroke),
@@ -128,6 +176,7 @@ pub(super) enum Interaction {
         current: Point,
     },
     Resizing(Resize),
+    Rotating(Rotation),
     /// Selects `initial` plus the annotations overlapping the dragged box.
     Marquee {
         start: Point,
@@ -152,6 +201,9 @@ impl Editor {
                 true
             }
             Some(Interaction::Resizing(resize)) => resize.update(resize.point, modifiers),
+            Some(Interaction::Rotating(rotation)) => {
+                rotation.update(&self.document, rotation.point, modifiers.shift)
+            }
             _ => false,
         }
     }
@@ -178,7 +230,7 @@ impl Editor {
     ) -> bool {
         if tool_override == ToolOverride::None
             && let Some(edit) = self.text_edit_mut()
-            && edit.bounds().contains(point)
+            && edit.contains(point)
         {
             return edit.click(point, 1, modifiers.shift);
         }
@@ -289,10 +341,25 @@ impl Editor {
                 }
                 let mut ids = self.selected.clone();
                 ids.sort_unstable();
-                self.interaction = Some(Interaction::Moving {
-                    ids,
-                    start: point,
-                    current: point,
+                // Alt-dragging turns the annotation, or the selection it belongs to.
+                self.interaction = Some(if modifiers.alt {
+                    let Some((center, single)) = self.rotation_pivot(&ids) else {
+                        return true;
+                    };
+                    Interaction::Rotating(Rotation {
+                        base: single.map_or(0.0, |element| element.kind.rotation().0),
+                        ids,
+                        center,
+                        start: point,
+                        point,
+                        turned: Vec::new(),
+                    })
+                } else {
+                    Interaction::Moving {
+                        ids,
+                        start: point,
+                        current: point,
+                    }
                 });
                 true
             }
@@ -320,6 +387,9 @@ impl Editor {
                 true
             }
             Some(Interaction::Resizing(resize)) => resize.update(point, modifiers),
+            Some(Interaction::Rotating(rotation)) => {
+                rotation.update(&self.document, point, modifiers.shift)
+            }
             Some(Interaction::Marquee {
                 start,
                 current,
@@ -402,6 +472,14 @@ impl Editor {
                 }
                 true
             }
+            Some(Interaction::Rotating(mut rotation)) => {
+                rotation.update(&self.document, point, modifiers.shift);
+                self.document
+                    .update(false, rotation.ids.iter().copied(), |element| {
+                        Some((rotation.turned(element.id)?.0.clone(), element.style))
+                    });
+                true
+            }
             Some(Interaction::Erasing { previous, size, .. }) => {
                 self.erase_between(previous, point, size)
             }
@@ -469,7 +547,7 @@ impl Editor {
             Some(Interaction::Drawing { .. } | Interaction::Marquee { .. }) => {
                 CursorHint::Crosshair
             }
-            Some(Interaction::Moving { .. }) => CursorHint::Grabbing,
+            Some(Interaction::Moving { .. } | Interaction::Rotating(_)) => CursorHint::Grabbing,
             Some(Interaction::EditingText(..)) => CursorHint::Text,
             _ if self.picker.is_some() => CursorHint::Crosshair,
             _ => match effective_tool {

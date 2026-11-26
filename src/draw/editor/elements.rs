@@ -69,7 +69,6 @@ impl Editor {
     pub(in crate::draw) fn text_click_at(&mut self, point: Point, clicks: u8) -> Option<bool> {
         if let Some(edit) = self.text_edit_mut() {
             return edit
-                .bounds()
                 .contains(point)
                 .then(|| edit.click(point, clicks, false));
         }
@@ -346,6 +345,7 @@ impl Editor {
             origin,
             style,
             scale,
+            rotation,
             font,
             ..
         } = edit;
@@ -354,6 +354,7 @@ impl Editor {
             origin,
             text,
             scale,
+            rotation,
         };
         let Some(id) = id else {
             self.insert(preset, kind, style, None);
@@ -375,12 +376,14 @@ impl Editor {
             origin,
             text,
             scale,
+            rotation,
         } = &element.kind
         else {
             return false;
         };
         let preset = element.preset.clone();
-        let edit = self.make_text_edit(
+        let rotation = *rotation;
+        let mut edit = self.make_text_edit(
             Some(id),
             *origin,
             text.content.to_string(),
@@ -388,6 +391,7 @@ impl Editor {
             *scale,
             text.font.clone(),
         );
+        edit.rotation = rotation;
         // Multi-click editing skips cancel_interaction, which normally ends merged undo steps.
         self.document.history.seal();
         self.interaction = Some(Interaction::EditingText(preset, edit));

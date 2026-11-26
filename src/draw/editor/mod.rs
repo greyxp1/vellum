@@ -70,6 +70,12 @@ impl Document {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum AdjustmentTarget {
+    Property(Property),
+    Rotation,
+}
+
 pub(crate) enum Action {
     Undo,
     Redo,
@@ -126,8 +132,8 @@ pub(crate) struct Editor {
     remember_last_tool: bool,
     remember_tool_properties: bool,
     palette: Vec<Rgba>,
-    // Wheel adjustments of one property merge into one undo step.
-    adjusted: Option<Property>,
+    // Consecutive wheel adjustments of one target merge into one undo step.
+    adjusted: Option<AdjustmentTarget>,
 }
 
 impl Editor {

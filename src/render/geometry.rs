@@ -108,6 +108,14 @@ impl Geometry {
         geometry
     }
 
+    pub fn transform(&mut self, transform: Affine) {
+        if transform != Affine::IDENTITY {
+            for command in &mut self.commands {
+                command.path.apply_affine(transform);
+            }
+        }
+    }
+
     pub fn set_color(&mut self, color: [f32; 4]) {
         for command in &mut self.commands {
             command.color = color;

@@ -3,7 +3,7 @@ use peniko::Fill;
 
 use super::{Point, PreeditHint, ToolCursor, scene};
 use crate::render::Geometry;
-use crate::text::text_line_height;
+use crate::text::{TextSpec, text_line_height};
 use crate::tool::Primitive;
 
 pub(super) fn tool_cursor_geometry(point: Point, cursor: ToolCursor) -> Geometry {
@@ -52,24 +52,28 @@ pub(super) fn text_caret(left: f32, top: f32, scaled_font_size: f32) -> Geometry
     geometry
 }
 
+/// Covers the IME area of text laid out by `spec` with an upright rectangle.
 pub(super) fn text_cursor_rectangle(
-    text_origin: Point,
+    spec: &TextSpec<'_>,
     area: parley::BoundingBox,
-    [scale_x, scale_y]: [f32; 2],
     output_origin: Point,
 ) -> [i32; 4] {
+    let [scale_x, scale_y] = spec.scale;
+    let corner = |x: f64, y: f64| {
+        let x = spec.left + x as f32 * scale_x;
+        let y = spec.top + y as f32 * scale_y;
+        scene::kurbo_point(Point::new(x, y))
+    };
+    let area = kurbo::Rect::from_points(corner(area.x0, area.y0), corner(area.x1, area.y1));
+    let area = spec.transform().transform_rect_bbox(area);
     // Text-input rectangles use logical surface coordinates, before buffer scaling.
-    let x0 = text_origin.x + area.x0 as f32 * scale_x - output_origin.x;
-    let y0 = text_origin.y + area.y0 as f32 * scale_y - output_origin.y;
-    let x1 = text_origin.x + area.x1 as f32 * scale_x - output_origin.x;
-    let y1 = text_origin.y + area.y1 as f32 * scale_y - output_origin.y;
-    let left = x0.min(x1).floor();
-    let top = y0.min(y1).floor();
+    let left = (area.x0 as f32 - output_origin.x).floor();
+    let top = (area.y0 as f32 - output_origin.y).floor();
     [
         left as i32,
         top as i32,
-        (x0.max(x1).ceil() - left).max(1.0) as i32,
-        (y0.max(y1).ceil() - top).max(1.0) as i32,
+        ((area.x1 as f32 - output_origin.x).ceil() - left).max(1.0) as i32,
+        ((area.y1 as f32 - output_origin.y).ceil() - top).max(1.0) as i32,
     ]
 }
 

@@ -64,6 +64,12 @@ impl TextSpec<'_> {
             scene.set_paint(vello_color(background_color, target_is_srgb));
             scene.fill_path(&self.box_path());
         }
+        // Glyph runs and bitmaps draw in the scene transform, which turns them with the box.
+        let saved = (self.rotation != 0.0).then(|| {
+            let saved = scene.save_current_state();
+            scene.set_transform(saved.transforms.scene_transform() * self.transform());
+            saved
+        });
         for line in layout.lines() {
             for item in line.items() {
                 let PositionedLayoutItem::GlyphRun(glyph_run) = item else {
@@ -135,6 +141,9 @@ impl TextSpec<'_> {
                     .fill_glyphs(text.outline_glyphs.iter().copied());
                 text.outline_glyphs.clear();
             }
+        }
+        if let Some(saved) = saved {
+            target.scene.restore_state(saved);
         }
     }
 

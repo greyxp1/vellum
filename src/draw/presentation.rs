@@ -107,6 +107,7 @@ impl DrawState {
                     origin,
                     text,
                     scale,
+                    rotation,
                 } = live.kind
                 else {
                     let (geometry, opacity) = if live.resized {
@@ -121,7 +122,7 @@ impl DrawState {
                     continue;
                 };
                 let origin = *origin + live.offset;
-                let spec = scene::text_spec(text.layout(), origin, live.style, *scale);
+                let spec = scene::text_spec(text.layout(), origin, live.style, *scale, *rotation);
                 items.push(SceneItem::Text(spec, remaining, live.style.shadow));
             }
             if let Some(edit) = active_text.filter(|edit| edit.id.is_none()) {
@@ -151,6 +152,7 @@ impl DrawState {
                         color,
                         background_roundness: None,
                         scale: [1.0; 2],
+                        rotation: 0.0,
                     }));
                 }
             }
@@ -172,21 +174,24 @@ impl DrawState {
         let mut cursor_rectangle = None;
         if let Some(edit) = active_text.filter(|_| presentation.interactive) {
             let [scale_x, scale_y] = edit.scale;
-            let area = edit.ime_area();
-            cursor_rectangle = Some(text_cursor_rectangle(edit.origin, area, edit.scale, origin));
+            let spec = edit.spec();
+            let transform = spec.transform();
+            cursor_rectangle = Some(text_cursor_rectangle(&spec, edit.ime_area(), origin));
             if self.caret_visible
                 && let Some(caret) = edit.caret()
             {
                 previews.push(caret);
             }
             edit.decoration_rectangles(|[x, y, width, height], style| {
-                previews.push(text_preedit_span(
+                let mut span = text_preedit_span(
                     edit.origin.x + x * scale_x,
                     edit.origin.x + (x + width) * scale_x,
                     edit.origin.y + y * scale_y,
                     height * scale_y,
                     style,
-                ));
+                );
+                span.transform(transform);
+                previews.push(span);
             });
         }
         previews.append(&mut selection);

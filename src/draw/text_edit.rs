@@ -124,6 +124,7 @@ pub(super) struct TextEdit {
     drag_point: Option<Point>,
     pub(super) style: Style,
     pub(super) scale: [f32; 2],
+    pub(super) rotation: f32,
     pub(super) font: Arc<TextFont>,
     undo: Vec<Snapshot>,
     redo: Vec<Snapshot>,
@@ -158,6 +159,7 @@ impl TextEdit {
             drag_point: None,
             style,
             scale,
+            rotation: 0.0,
             font,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -176,14 +178,28 @@ impl TextEdit {
     }
 
     pub(super) fn spec(&self) -> TextSpec<'_> {
-        text_spec(self.layout(), self.origin, self.style, self.scale)
+        text_spec(
+            self.layout(),
+            self.origin,
+            self.style,
+            self.scale,
+            self.rotation,
+        )
     }
 
+    /// Bounds of the turned text.
     pub(super) fn bounds(&self) -> Bounds {
-        self.spec().bounds().into()
+        let spec = self.spec();
+        spec.transform().transform_rect_bbox(spec.bounds()).into()
+    }
+
+    pub(super) fn contains(&self, point: Point) -> bool {
+        let point = point.rotated(-self.rotation, self.origin);
+        Bounds::from(self.spec().bounds()).contains(point)
     }
 
     fn local(&self, point: Point) -> (f32, f32) {
+        let point = point.rotated(-self.rotation, self.origin);
         (
             (point.x - self.origin.x) / self.scale[0],
             (point.y - self.origin.y) / self.scale[1],
@@ -453,11 +469,13 @@ impl TextEdit {
         }
         let rect = self.editor.cursor_geometry(1.0)?;
         let [scale_x, scale_y] = self.scale;
-        Some(text_caret(
+        let mut caret = text_caret(
             self.origin.x + rect.x0 as f32 * scale_x,
             self.origin.y + rect.y0 as f32 * scale_y,
             self.style.size * scale_y,
-        ))
+        );
+        caret.transform(self.spec().transform());
+        Some(caret)
     }
 
     pub(super) fn ime_area(&self) -> parley::BoundingBox {

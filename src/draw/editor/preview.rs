@@ -1,8 +1,8 @@
 use super::{Editor, Interaction, drawing_kind};
 use crate::draw::picker::{picker_bounds, picker_geometry};
 use crate::draw::scene::{
-    Bounds, Element, ElementId, ElementKind, Point, Shadow, Style, bounds_for, geometry,
-    text_overhang, text_spec,
+    Bounds, Element, ElementId, ElementKind, Point, Shadow, Style, bounds_for, element_text_spec,
+    geometry, text_overhang,
 };
 use crate::draw::selection::{self, MARQUEE_WIDTH, OUTLINE_EXTENT};
 use crate::render::{Contour, Geometry};
@@ -90,6 +90,14 @@ impl Editor {
                 let current = &resize.current;
                 Some(outline_bounds(current.bounds, &current.kind, current.style))
             }
+            Some(Interaction::Rotating(rotation)) => self
+                .document
+                .elements_in(&rotation.ids)
+                .map(|e| {
+                    let (kind, bounds) = rotation.turned(e.id).unwrap_or((&e.kind, e.bounds));
+                    outline_bounds(bounds, kind, e.style)
+                })
+                .reduce(Bounds::union),
             // Contours of annotations entering or leaving the selection extend past the box.
             Some(Interaction::Marquee { start, current, .. }) => self
                 .document
@@ -129,19 +137,14 @@ impl Editor {
         if remaining <= 0.0 {
             return None;
         }
-        let ElementKind::Text {
-            origin,
-            text,
-            scale,
-        } = &element.kind
-        else {
+        let Some(spec) = element_text_spec(&element.kind, element.style) else {
             let (ink, opacity) =
                 element.presentation_geometry(remaining, self.presentation_settings);
             let color = element.style.color;
             let cover = color[3] >= 1.0 && opacity >= 1.0;
             return Some(selection::contour(ink.into_owned(), color, cover));
         };
-        let path = text_spec(text.layout(), *origin, element.style, *scale).box_path();
+        let path = spec.box_path();
         let color = traced_color(element);
         let ink = Geometry::new(path, peniko::Fill::NonZero, color);
         Some(selection::contour(ink, color, false))
@@ -157,6 +160,7 @@ impl Editor {
             || self.primitive() != Primitive::Select
             || match &self.interaction {
                 Some(Interaction::Moving { start, current, .. }) => start != current,
+                Some(Interaction::Rotating(rotation)) => rotation.dragged(),
                 Some(Interaction::Resizing(_) | Interaction::EditingText(..)) => true,
                 _ => false,
             }
@@ -171,7 +175,7 @@ impl Editor {
             output.push(selection::marquee(*start, *current));
         }
         // An eraser override can be active while the select tool is.
-        if let ([id], None | Some(Interaction::Moving { .. })) =
+        if let ([id], None | Some(Interaction::Moving { .. } | Interaction::Rotating(_))) =
             (&self.selected[..], &self.interaction)
             && let Some(element) = self.element(*id)
         {
@@ -224,6 +228,16 @@ impl Editor {
                 resized: true,
                 ..element.into()
             },
+            Some(Interaction::Rotating(rotation))
+                if let Some((kind, bounds)) = rotation.turned(element.id) =>
+            {
+                LiveElement {
+                    kind,
+                    bounds,
+                    resized: true,
+                    ..element.into()
+                }
+            }
             Some(Interaction::Moving {
                 ids,
                 start,

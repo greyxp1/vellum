@@ -3,8 +3,9 @@
 mod shapes;
 
 pub(super) use shapes::{
-    append_rounded_polygon, bounds_for, geometry, pixel_aligned_point, pixel_aligned_points,
-    rectangle_radius, rendered_segment_endpoints, rounded_corner, rounded_tip, text_spec,
+    append_rounded_polygon, bounds_for, element_text_spec, geometry, local_bounds,
+    pixel_aligned_point, pixel_aligned_points, rectangle_radius, rendered_segment_endpoints,
+    rounded_corner, rounded_tip, text_spec,
 };
 use shapes::{pixel_aligned_segment, shape};
 
@@ -40,6 +41,20 @@ impl Point {
 
     pub(super) fn midpoint(self, other: Self) -> Self {
         (self + other) * 0.5
+    }
+
+    /// Turns the point clockwise by `angle` radians around `pivot`.
+    pub(in crate::draw) fn rotated(self, angle: f32, pivot: Self) -> Self {
+        if angle == 0.0 {
+            return self;
+        }
+        let (sin, cos) = angle.sin_cos();
+        let offset = self - pivot;
+        pivot
+            + Self::new(
+                offset.x * cos - offset.y * sin,
+                offset.x * sin + offset.y * cos,
+            )
     }
 
     pub(crate) fn segment_distance_squared(self, start: Self, end: Self) -> f32 {
@@ -173,18 +188,22 @@ pub enum ElementKind {
     Triangle {
         vertices: [Point; 3],
     },
+    /// Rotations are clockwise radians around the pivot `rotation` returns.
     Rectangle {
         min: Point,
         max: Point,
+        rotation: f32,
     },
     Ellipse {
         center: Point,
         radii: Point,
+        rotation: f32,
     },
     Text {
         origin: Point,
         text: crate::text::Text,
         scale: [f32; 2],
+        rotation: f32,
     },
 }
 
@@ -195,25 +214,98 @@ impl ElementKind {
         }
     }
 
-    /// Builds a rectangle or the ellipse inscribed in it.
+    /// Builds an unrotated rectangle or the ellipse inscribed in it.
     pub(in crate::draw) fn boxed(ellipse: bool, min: Point, max: Point) -> Self {
         if ellipse {
             Self::Ellipse {
                 center: min.midpoint(max),
                 radii: (max - min) * 0.5,
+                rotation: 0.0,
             }
         } else {
-            Self::Rectangle { min, max }
+            Self::Rectangle {
+                min,
+                max,
+                rotation: 0.0,
+            }
         }
     }
 
-    /// Returns the box of a rectangle or ellipse.
+    /// Returns the unrotated box of a rectangle or ellipse.
     pub(in crate::draw) fn corners(&self) -> Option<(Point, Point)> {
         match *self {
-            Self::Rectangle { min, max } => Some((min, max)),
-            Self::Ellipse { center, radii } => Some((center - radii, center + radii)),
+            Self::Rectangle { min, max, .. } => Some((min, max)),
+            Self::Ellipse { center, radii, .. } => Some((center - radii, center + radii)),
             _ => None,
         }
+    }
+
+    /// The rotation and the point it turns around. Text turns around its origin so typing and
+    /// font size changes keep its first line in place.
+    pub(in crate::draw) fn rotation(&self) -> (f32, Point) {
+        match *self {
+            Self::Rectangle { min, max, rotation } => (rotation, min.midpoint(max)),
+            Self::Ellipse {
+                center, rotation, ..
+            } => (rotation, center),
+            Self::Text {
+                origin, rotation, ..
+            } => (rotation, origin),
+            _ => (0.0, Point::default()),
+        }
+    }
+
+    fn rotation_mut(&mut self) -> Option<&mut f32> {
+        match self {
+            Self::Rectangle { rotation, .. }
+            | Self::Ellipse { rotation, .. }
+            | Self::Text { rotation, .. } => Some(rotation),
+            _ => None,
+        }
+    }
+
+    /// Maps the unrotated shape onto the canvas.
+    pub(in crate::draw) fn transform(&self) -> kurbo::Affine {
+        let (rotation, pivot) = self.rotation();
+        if rotation == 0.0 {
+            return kurbo::Affine::IDENTITY;
+        }
+        kurbo::Affine::rotate_about(f64::from(rotation), kurbo_point(pivot))
+    }
+
+    /// Maps a canvas point into the unrotated shape.
+    pub(in crate::draw) fn to_local(&self, point: Point) -> Point {
+        let (rotation, pivot) = self.rotation();
+        point.rotated(-rotation, pivot)
+    }
+
+    /// Turns the shape around `center` until its rotation is `rotation`. Shapes without one turn
+    /// their points from zero instead.
+    pub(in crate::draw) fn with_rotation(&self, rotation: f32, center: Point) -> Self {
+        let (current, pivot) = self.rotation();
+        let mut turned = self.clone();
+        if let Some(angle) = turned.rotation_mut() {
+            *angle = rotation;
+            let delta = pivot.rotated(rotation - current, center) - pivot;
+            turned.map_points(|point| point + delta);
+        } else {
+            turned.map_points(|point| point.rotated(rotation, center));
+        }
+        turned
+    }
+
+    /// Gives a shape resized in the unrotated frame of `original` its rotation, moving it so every
+    /// point resizing kept in place stays where `original` showed it.
+    pub(in crate::draw) fn rotated_like(mut self, original: &Self) -> Self {
+        let (rotation, pivot) = original.rotation();
+        let Some(angle) = self.rotation_mut().filter(|_| rotation != 0.0) else {
+            return self;
+        };
+        *angle = rotation;
+        let resized = self.rotation().1;
+        let delta = resized.rotated(rotation, pivot) - resized;
+        self.map_points(|point| point + delta);
+        self
     }
 
     /// Layout bounds exclude glyph ink overhangs, so text allows one em around them.
@@ -226,22 +318,26 @@ impl ElementKind {
 
     pub(super) fn translated(&self, delta: Point) -> Self {
         let mut translated = self.clone();
-        let points: &mut [Point] = match &mut translated {
+        translated.map_points(|point| point + delta);
+        translated
+    }
+
+    /// Moves the points that place the shape.
+    fn map_points(&mut self, map: impl Fn(Point) -> Point) {
+        let points: &mut [Point] = match self {
             Self::Freehand { points, .. } => points,
             Self::Segment { points, .. } => points,
             Self::Triangle { vertices } => vertices,
-            Self::Rectangle { min, max } => {
-                *min = *min + delta;
-                *max = *max + delta;
-                return translated;
+            Self::Rectangle { min, max, .. } => {
+                (*min, *max) = (map(*min), map(*max));
+                return;
             }
             Self::Ellipse { center, .. } => std::slice::from_mut(center),
             Self::Text { origin, .. } => std::slice::from_mut(origin),
         };
         for point in points {
-            *point = *point + delta;
+            *point = map(*point);
         }
-        translated
     }
 }
 
@@ -366,16 +462,13 @@ impl Element {
         remaining: f32,
         settings: PresentationSettings,
     ) -> bool {
-        use kurbo::Shape;
         let swept_bounds = Bounds::from_points([start, end]).expanded(radius);
         if remaining <= 0.0 || !self.bounds.intersects(swept_bounds) {
             return false;
         }
         let line = kurbo::Line::new(kurbo_point(start), kurbo_point(end));
-        if matches!(self.kind, ElementKind::Text { .. }) {
-            let path = kurbo::Rect::from(self.bounds).to_path(0.1);
-            return Geometry::new(path, Fill::NonZero, self.style.color)
-                .swept_hit_test(line, f64::from(radius));
+        if let Some(outline) = self.text_outline() {
+            return outline.swept_hit_test(line, f64::from(radius));
         }
         self.presentation_geometry(remaining, settings)
             .0
@@ -392,11 +485,22 @@ impl Element {
         if remaining <= 0.0 || !self.bounds.intersects(area) {
             return false;
         }
-        matches!(self.kind, ElementKind::Text { .. })
-            || self
+        match self.text_outline() {
+            Some(_) if self.kind.rotation().0 == 0.0 => true,
+            Some(outline) => outline.intersects_rect(area.into()),
+            None => self
                 .presentation_geometry(remaining, settings)
                 .0
-                .intersects_rect(area.into())
+                .intersects_rect(area.into()),
+        }
+    }
+
+    /// The layout box of text, turned with it.
+    fn text_outline(&self) -> Option<Geometry> {
+        use kurbo::Shape;
+        let spec = element_text_spec(&self.kind, self.style)?;
+        let path = spec.transform() * spec.bounds().to_path(0.1);
+        Some(Geometry::new(path, Fill::NonZero, self.style.color))
     }
 
     /// The painted shape stacking overlaps compare, covering text with its box.
@@ -405,14 +509,12 @@ impl Element {
         remaining: f32,
         settings: PresentationSettings,
     ) -> Cow<'_, Geometry> {
-        if let ElementKind::Text {
-            origin,
-            text,
-            scale,
-        } = &self.kind
-        {
-            let path = text_spec(text.layout(), *origin, self.style, *scale).box_path();
-            return Cow::Owned(Geometry::new(path, Fill::NonZero, self.style.color));
+        if let Some(spec) = element_text_spec(&self.kind, self.style) {
+            return Cow::Owned(Geometry::new(
+                spec.box_path(),
+                Fill::NonZero,
+                self.style.color,
+            ));
         }
         self.presentation_geometry(remaining, settings).0
     }
@@ -446,15 +548,17 @@ impl Element {
                     kurbo::Line::new(kurbo_point(point), kurbo_point(point)),
                     f64::from(slop),
                 ),
-            ElementKind::Ellipse { center, radii } => {
-                let local = point - *center;
+            ElementKind::Ellipse { center, radii, .. } => {
+                let local = self.kind.to_local(point) - *center;
                 (self.style.filled
                     && radii.x > 0.0
                     && radii.y > 0.0
                     && (local.x / radii.x).powi(2) + (local.y / radii.y).powi(2) <= 1.0)
                     || ellipse_distance(local, *radii) <= tolerance
             }
-            ElementKind::Text { .. } => self.bounds.contains(point),
+            ElementKind::Text { .. } => {
+                local_bounds(&self.kind, self.style).contains(self.kind.to_local(point))
+            }
         }
     }
 }

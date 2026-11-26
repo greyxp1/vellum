@@ -1,9 +1,39 @@
 use super::Handle;
 use crate::draw::Modifiers;
-use crate::draw::scene::{Bounds, ElementKind, Point, Style};
+use crate::draw::scene::{Bounds, ElementKind, Point, Style, bounds_for, local_bounds};
+use std::f32::consts::TAU;
 
 const SNAP_STEP: f32 = std::f32::consts::FRAC_PI_4;
 
+/// The rotation step of snapped gestures.
+pub(in crate::draw) const ROTATION_SNAP: f32 = std::f32::consts::PI / 12.0;
+
+/// Rounds `rotation` to whole `step`s within one turn, keeping upright shapes exactly unrotated.
+pub(in crate::draw) fn snap_rotation(rotation: f32, step: f32) -> f32 {
+    let steps = (TAU / step).round() as i32;
+    ((rotation / step).round() as i32).rem_euclid(steps) as f32 * step
+}
+
+/// How far the pointer turned around `center` since `start`. Snapping turns a shape rotated by
+/// `base` onto whole steps.
+pub(in crate::draw) fn drag_turn(
+    base: f32,
+    center: Point,
+    start: Point,
+    point: Point,
+    snap: bool,
+) -> f32 {
+    let angle = |point: Point| (point.y - center.y).atan2(point.x - center.x);
+    let turn = angle(point) - angle(start);
+    if snap {
+        snap_rotation(base + turn, ROTATION_SNAP) - base
+    } else {
+        turn
+    }
+}
+
+/// Resizes by `delta` in the unrotated frame of `original`, keeping the opposite side or corner in
+/// place.
 pub(in crate::draw) fn resize(
     original: &ElementKind,
     handle: Handle,
@@ -14,7 +44,8 @@ pub(in crate::draw) fn resize(
 ) -> ElementKind {
     if let (Some((min, max)), Some(direction)) = (original.corners(), resize_direction(handle)) {
         let (min, max) = resized_box(min, max, direction, delta, modifiers);
-        return ElementKind::boxed(matches!(original, ElementKind::Ellipse { .. }), min, max);
+        let ellipse = matches!(original, ElementKind::Ellipse { .. });
+        return ElementKind::boxed(ellipse, min, max).rotated_like(original);
     }
     match (original, handle) {
         (ElementKind::Triangle { vertices }, Handle::Vertex(index)) => {
@@ -56,7 +87,6 @@ pub(in crate::draw) fn resize(
 pub(in crate::draw) fn resize_text(
     original: &ElementKind,
     original_style: Style,
-    original_bounds: Bounds,
     handle: Handle,
     delta: Point,
     modifiers: Modifiers,
@@ -66,6 +96,7 @@ pub(in crate::draw) fn resize_text(
         return None;
     };
     let direction = resize_direction(handle)?;
+    let original_bounds = local_bounds(original, original_style);
     let original_size = Point::new(
         (original_bounds.max.x - original_bounds.min.x).max(f32::EPSILON),
         (original_bounds.max.y - original_bounds.min.y).max(f32::EPSILON),
@@ -139,15 +170,19 @@ pub(in crate::draw) fn resize_text(
     let origin = text_origin(bounds, scale, padding);
     let mut text = text.clone();
     text.set_size(style.size);
-    Some((
-        ElementKind::Text {
-            origin,
-            text,
-            scale,
-        },
-        style,
-        bounds,
-    ))
+    let kind = ElementKind::Text {
+        origin,
+        text,
+        scale,
+        rotation: 0.0,
+    }
+    .rotated_like(original);
+    let bounds = if original.rotation().0 == 0.0 {
+        bounds
+    } else {
+        bounds_for(&kind, style)
+    };
+    Some((kind, style, bounds))
 }
 
 fn resize_direction(handle: Handle) -> Option<Point> {

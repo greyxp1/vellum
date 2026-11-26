@@ -17,6 +17,8 @@
 | <kbd>Alt</kbd> while drawing | Draw triangle, rectangle, or ellipse from its center |
 | <kbd>Ctrl</kbd> + scroll | Change opacity |
 | <kbd>Shift</kbd> + scroll | Change roundness |
+| <kbd>Alt</kbd> + scroll | Rotate selected annotations in 5° increments (15° with <kbd>Shift</kbd>) |
+| <kbd>Alt</kbd> + drag in selection mode | Rotate annotation or selection (<kbd>Shift</kbd> snaps to 15°) |
 | Drag empty canvas in selection mode | Box-select annotations (<kbd>Ctrl</kbd> adds to selection) |
 | <kbd>Ctrl</kbd> + click in selection mode | Add or remove an annotation from the selection |
 | Drag selection handle | Reshape selection or stretch text |

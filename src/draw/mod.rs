@@ -13,6 +13,7 @@ mod triangle;
 
 use self::decorations::tool_cursor_geometry;
 use std::collections::BTreeMap;
+use std::f32::consts::PI;
 use std::time::{Duration, Instant};
 
 use crate::OutputId;
@@ -349,7 +350,14 @@ impl DrawState {
     }
 
     pub(crate) fn adjust(&mut self, steps: f32, at: Point, modifiers: Modifiers) -> bool {
-        let adjustment = if modifiers.shift {
+        let adjustment = if modifiers.alt {
+            let step = if modifiers.shift {
+                selection::ROTATION_SNAP
+            } else {
+                PI / 36.0
+            };
+            self.editor.rotate_selected(steps, step, modifiers.shift)
+        } else if modifiers.shift {
             self.editor.adjust(Property::Roundness, steps)
         } else if modifiers.ctrl {
             self.editor.adjust(Property::Opacity, steps)

@@ -181,7 +181,7 @@ impl PointerState {
         let within_burst =
             stop.last_event.elapsed() <= Duration::from_millis(u64::from(SCROLL_BURST_TIMEOUT_MS));
         if stop.positive == direction.is_sign_positive()
-            && stop.modifiers == (modifiers.ctrl, modifiers.shift)
+            && stop.modifiers == modifiers
             && within_burst
         {
             stop.last_event = Instant::now();
@@ -198,7 +198,7 @@ impl PointerState {
         self.scroll_stop = Some(ScrollStop {
             positive: direction.is_sign_positive(),
             last_event: Instant::now(),
-            modifiers: (modifiers.ctrl, modifiers.shift),
+            modifiers,
         });
     }
 
@@ -212,7 +212,7 @@ impl PointerState {
 struct ScrollStop {
     positive: bool,
     last_event: Instant,
-    modifiers: (bool, bool),
+    modifiers: Modifiers,
 }
 
 #[derive(Default)]
@@ -220,7 +220,7 @@ struct WheelAcceleration {
     samples: [(u32, f64); WHEEL_ACCEL_SAMPLE_COUNT],
     sample_count: usize,
     step_remainder: f64,
-    modifiers: Option<(bool, bool)>,
+    modifiers: Option<Modifiers>,
 }
 
 impl WheelAcceleration {
@@ -229,14 +229,13 @@ impl WheelAcceleration {
             self.reset();
             return steps;
         };
-        let modifier_state = (modifiers.ctrl, modifiers.shift);
         let continues = self.sample_count > 0
-            && self.modifiers == Some(modifier_state)
+            && self.modifiers == Some(modifiers)
             && self.samples[self.sample_count - 1].1.is_sign_positive() == steps.is_sign_positive()
             && time.wrapping_sub(self.samples[self.sample_count - 1].0) <= SCROLL_BURST_TIMEOUT_MS;
         if !continues {
             self.reset();
-            self.modifiers = Some(modifier_state);
+            self.modifiers = Some(modifiers);
         }
 
         let gain = self.gain(time, steps);

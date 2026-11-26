@@ -62,6 +62,27 @@ pub(super) fn pixel_aligned_segment(
 }
 
 pub(in crate::draw) fn bounds_for(kind: &ElementKind, style: Style) -> Bounds {
+    let (rotation, pivot) = kind.rotation();
+    if rotation == 0.0 {
+        return local_bounds(kind, style);
+    }
+    if let ElementKind::Ellipse { radii, .. } = kind {
+        // The extremes of an ellipse turned by θ lie √((a cos θ)² + (b sin θ)²) from its center.
+        let (sin, cos) = rotation.sin_cos();
+        let [a, b] = [radii.x.abs(), radii.y.abs()];
+        let half = Point::new((a * cos).hypot(b * sin), (a * sin).hypot(b * cos));
+        return Bounds {
+            min: pivot - half,
+            max: pivot + half,
+        }
+        .expanded(style.size * 0.5);
+    }
+    let local = kurbo::Rect::from(local_bounds(kind, style));
+    kind.transform().transform_rect_bbox(local).into()
+}
+
+/// Bounds of the shape before its rotation.
+pub(in crate::draw) fn local_bounds(kind: &ElementKind, style: Style) -> Bounds {
     let width = style.size;
     let bounds = match kind {
         ElementKind::Segment {
@@ -78,11 +99,11 @@ pub(in crate::draw) fn bounds_for(kind: &ElementKind, style: Style) -> Bounds {
         ElementKind::Triangle { vertices } => {
             return triangle::outline(vertices, style).bounding_box().into();
         }
-        ElementKind::Rectangle { min, max } => Bounds {
+        ElementKind::Rectangle { min, max, .. } => Bounds {
             min: pixel_aligned_point(*min, width),
             max: pixel_aligned_point(*max, width),
         },
-        ElementKind::Ellipse { center, radii } => Bounds {
+        ElementKind::Ellipse { center, radii, .. } => Bounds {
             min: *center - *radii,
             max: *center + *radii,
         },
@@ -90,8 +111,9 @@ pub(in crate::draw) fn bounds_for(kind: &ElementKind, style: Style) -> Bounds {
             origin,
             text,
             scale,
+            ..
         } => {
-            return text_spec(text.layout(), *origin, style, *scale)
+            return text_spec(text.layout(), *origin, style, *scale, 0.0)
                 .bounds()
                 .into();
         }
@@ -111,6 +133,7 @@ pub(in crate::draw) fn text_spec(
     origin: Point,
     style: Style,
     scale: [f32; 2],
+    rotation: f32,
 ) -> TextSpec<'_> {
     TextSpec {
         layout,
@@ -120,7 +143,21 @@ pub(in crate::draw) fn text_spec(
         color: style.color,
         background_roundness: style.filled.then_some(style.roundness),
         scale,
+        rotation,
     }
+}
+
+pub(in crate::draw) fn element_text_spec(kind: &ElementKind, style: Style) -> Option<TextSpec<'_>> {
+    let ElementKind::Text {
+        origin,
+        text,
+        scale,
+        rotation,
+    } = kind
+    else {
+        return None;
+    };
+    Some(text_spec(text.layout(), *origin, style, *scale, *rotation))
 }
 
 /// Builds bounds and geometry together, reusing a triangle's outline for both.
@@ -160,17 +197,26 @@ pub(in crate::draw) fn geometry(kind: &ElementKind, style: Style) -> Geometry {
         ElementKind::Triangle { vertices } => {
             triangle::geometry(triangle::outline(vertices, style), style)
         }
-        ElementKind::Rectangle { min, max } => rectangle_geometry(
-            pixel_aligned_point(*min, style.size),
-            pixel_aligned_point(*max, style.size),
-            style,
-        ),
-        ElementKind::Ellipse { center, radii } => {
+        ElementKind::Rectangle { min, max, .. } => {
+            let mut geometry = rectangle_geometry(
+                pixel_aligned_point(*min, style.size),
+                pixel_aligned_point(*max, style.size),
+                style,
+            );
+            geometry.transform(kind.transform());
+            geometry
+        }
+        ElementKind::Ellipse {
+            center,
+            radii,
+            rotation,
+        } => {
             // Filled ellipses cover the outline that strokes would draw around their radii.
             let half = if style.filled { style.size * 0.5 } else { 0.0 };
             let radii = (radii.x + half, radii.y + half);
             let radii = (f64::from(radii.0.max(0.0)), f64::from(radii.1.max(0.0)));
-            let path = kurbo::Ellipse::new(kurbo_point(*center), radii, 0.0).to_path(0.1);
+            let ellipse = kurbo::Ellipse::new(kurbo_point(*center), radii, f64::from(*rotation));
+            let path = ellipse.to_path(0.1);
             if style.filled {
                 return Geometry::new(path, Fill::NonZero, style.color);
             }

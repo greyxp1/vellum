@@ -1,12 +1,13 @@
 mod transform;
 
 pub(super) use transform::{
-    constrained_box, constrained_endpoint, resize, resize_text, triangle_from_drag,
+    ROTATION_SNAP, constrained_box, constrained_endpoint, drag_turn, resize, resize_text,
+    snap_rotation, triangle_from_drag,
 };
 
 use super::scene::{
-    Bounds, Element, ElementKind, Point, kurbo_point, pixel_aligned_point, rectangle_radius,
-    rendered_segment_endpoints, rounded_corner,
+    Bounds, Element, ElementKind, Point, kurbo_point, local_bounds, pixel_aligned_point,
+    rectangle_radius, rendered_segment_endpoints, rounded_corner,
 };
 use crate::render::{Contour, Geometry};
 use kurbo::{BezPath, ParamCurve, ParamCurveDeriv, ParamCurveNearest, Vec2};
@@ -64,26 +65,38 @@ pub(crate) enum CursorHint {
 }
 
 pub(super) fn cursor(handle: Handle, kind: &ElementKind) -> CursorHint {
-    match handle {
+    // Handles move along their normal, so pick the resize axis closest to it.
+    let normal_angle = match handle {
         Handle::Edge(index) => {
             let ElementKind::Triangle { vertices } = kind else {
                 return CursorHint::Crosshair;
             };
             let edge = vertices[(index + 1) % 3] - vertices[index];
-            // Edges move along their normal, so pick the resize axis closest to it.
-            let normal_angle = edge.x.atan2(-edge.y);
-            match ((normal_angle / std::f32::consts::FRAC_PI_4).round() as i32).rem_euclid(4) {
-                0 => CursorHint::EwResize,
-                1 => CursorHint::NwseResize,
-                2 => CursorHint::NsResize,
-                _ => CursorHint::NeswResize,
-            }
+            edge.x.atan2(-edge.y)
         }
-        Handle::Outline(0, _) => CursorHint::NsResize,
-        Handle::Outline(_, 0) => CursorHint::EwResize,
-        Handle::Outline(x, y) if x == y => CursorHint::NwseResize,
-        Handle::Outline(..) => CursorHint::NeswResize,
-        Handle::Start | Handle::End | Handle::Vertex(_) => CursorHint::Crosshair,
+        Handle::Outline(x, y) => f32::from(y).atan2(f32::from(x)) + kind.rotation().0,
+        Handle::Start | Handle::End | Handle::Vertex(_) => {
+            return CursorHint::Crosshair;
+        }
+    };
+    match ((normal_angle / std::f32::consts::FRAC_PI_4).round() as i32).rem_euclid(4) {
+        0 => CursorHint::EwResize,
+        1 => CursorHint::NwseResize,
+        2 => CursorHint::NsResize,
+        _ => CursorHint::NeswResize,
+    }
+}
+
+/// The point a rotation gesture turns `kind` around, which is the center of its bounds.
+pub(super) fn rotation_center(kind: &ElementKind, bounds: Bounds) -> Point {
+    match kind {
+        ElementKind::Rectangle { .. } | ElementKind::Ellipse { .. } => kind.rotation().1,
+        // Arrowheads would pull the bounds center off the line.
+        ElementKind::Segment {
+            points: [start, end],
+            ..
+        } => start.midpoint(*end),
+        _ => bounds.min.midpoint(bounds.max),
     }
 }
 
@@ -189,25 +202,35 @@ pub(super) fn append_handles(element: &Element, ink_color: [f32; 4], output: &mu
 /// Polylines along the selected contour for each handle drawn there.
 fn traced_handles(element: &Element) -> Vec<(Handle, Vec<kurbo::Point>)> {
     let style = element.style;
-    match &element.kind {
-        ElementKind::Rectangle { min, max } => {
-            let [min, max] = [*min, *max].map(|point| pixel_aligned_point(point, style.size));
-            box_handles(element.bounds, rectangle_radius(min, max, style))
-        }
-        ElementKind::Text { .. } if style.filled => {
-            let height = element.bounds.max.y - element.bounds.min.y;
-            box_handles(element.bounds, height * 0.5 * style.roundness)
-        }
-        ElementKind::Text { .. } => box_handles(element.bounds, 0.0),
-        ElementKind::Ellipse { center, radii } => ellipse_handles(*center, *radii, style.size),
+    let mut handles = match &element.kind {
+        ElementKind::Ellipse { center, radii, .. } => ellipse_handles(*center, *radii, style.size),
         ElementKind::Triangle { vertices } => triangle_handles(vertices, style.roundness),
-        _ => Vec::new(),
+        _ => box_handles(element),
+    };
+    // Handles are traced around the unrotated shape and turned with it.
+    let transform = element.kind.transform();
+    if transform != kurbo::Affine::IDENTITY {
+        for point in handles.iter_mut().flat_map(|(_, points)| points) {
+            *point = transform * *point;
+        }
     }
+    handles
 }
 
-/// Corner handles around each rounded corner and bars on edges with room between them.
-fn box_handles(bounds: Bounds, radius: f32) -> Vec<(Handle, Vec<kurbo::Point>)> {
-    let ink = kurbo::Rect::from(bounds);
+/// Corner handles around each rounded corner of the unrotated rectangle or text box, and bars on
+/// edges with room between them.
+fn box_handles(element: &Element) -> Vec<(Handle, Vec<kurbo::Point>)> {
+    let style = element.style;
+    let ink = kurbo::Rect::from(local_bounds(&element.kind, style));
+    let radius = match &element.kind {
+        ElementKind::Rectangle { min, max, .. } => {
+            let [min, max] = [*min, *max].map(|point| pixel_aligned_point(point, style.size));
+            rectangle_radius(min, max, style)
+        }
+        ElementKind::Text { .. } if style.filled => ink.height() as f32 * 0.5 * style.roundness,
+        ElementKind::Text { .. } => 0.0,
+        _ => return Vec::new(),
+    };
     let radius = f64::from(radius).min(ink.width().min(ink.height()) * 0.5);
     let rect = ink.inflate(HANDLE_OFFSET, HANDLE_OFFSET);
     let radius = if radius > f64::EPSILON {
