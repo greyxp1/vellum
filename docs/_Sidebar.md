@@ -1,0 +1,6 @@
+- [Configuration](./Configuration)
+- [Controls](./Controls)
+- [Global settings](./Global-settings)
+- [Per-tool settings](./Per-tool-settings)
+- [Keybinds](./Keybinds)
+- [Examples](./Examples)

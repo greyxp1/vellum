@@ -1,10 +1,11 @@
-name: Sync configuration wiki
+name: Sync wiki
 
 on:
   push:
     branches: ["master"]
     paths:
       - ".github/workflows/wiki.yml"
+      - "docs/*.md"
       - "docs/config/*.md"
   workflow_dispatch:
 
@@ -12,7 +13,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: configuration-wiki
+  group: wiki
 
 jobs:
   sync:
@@ -28,19 +29,27 @@ jobs:
           repository: ${{ github.repository }}.wiki
           ref: master
           path: wiki
-      - name: Publish configuration reference
+      - name: Publish wiki
         working-directory: wiki
         run: |
           shopt -s nullglob
+          for source in ../docs/*.md; do
+            page=${source##*/}
+            if [[ -f "../docs/config/$page" ]]; then
+              printf 'Duplicate wiki page: %s\n' "$page" >&2
+              exit 1
+            fi
+          done
+
           # These pages were synced before the wiki tracked their ownership.
           published=(Configuration.md Global-settings.md Keybinds.md Per-tool-settings.md)
           [[ ! -f .configuration-pages ]] || mapfile -t published < .configuration-pages
           for page in "${published[@]}"; do
-            [[ $page == *.md && $page != */* && ! -f "../docs/config/$page" ]] || continue
+            [[ $page == *.md && $page != */* && ! -f "../docs/$page" && ! -f "../docs/config/$page" ]] || continue
             rm -f -- "$page"
           done
 
-          for source in ../docs/config/*.md; do
+          for source in ../docs/*.md ../docs/config/*.md; do
             cp -- "$source" .
             printf '%s\n' "${source##*/}"
           done > .configuration-pages
@@ -49,5 +58,5 @@ jobs:
           git diff --cached --quiet && exit 0
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit -m 'synced the configuration reference'
+          git commit -m 'synced the wiki'
           git push origin HEAD:master
