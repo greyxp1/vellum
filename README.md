@@ -9,7 +9,25 @@ Vellum began as a fork of [Chameleos](https://github.com/Treeniks/chameleos) by 
 
 ## Compatibility
 
-Vellum requires a Wayland compositor that implements [`wlr-layer-shell`](https://wayland.app/protocols/wlr-layer-shell-unstable-v1). This includes niri, Sway, Hyprland, river, Wayfire, labwc, KDE Plasma, and COSMIC, though niri is the only compositor currently tested.
+- **Full support:** niri, Sway, Hyprland, river, labwc, COSMIC, Wayfire
+- **No screen freeze:** KDE Plasma
+- **Not supported:** GNOME, Weston
+
+<details>
+<summary>Protocol requirements</summary>
+
+| Feature | Protocol |
+|---|---|
+| Overlay | [`wlr-layer-shell-unstable-v1`](https://wayland.app/protocols/wlr-layer-shell-unstable-v1) |
+| Screen freeze | [`ext-image-copy-capture-v1`](https://wayland.app/protocols/ext-image-copy-capture-v1), [`ext-image-capture-source-v1`](https://wayland.app/protocols/ext-image-capture-source-v1) |
+| Fractional scaling | [`fractional-scale-v1`](https://wayland.app/protocols/fractional-scale-v1), [`viewporter`](https://wayland.app/protocols/viewporter) |
+| Cursor shapes | [`cursor-shape-v1`](https://wayland.app/protocols/cursor-shape-v1) |
+| Drawing tablets | [`tablet-v2`](https://wayland.app/protocols/tablet-v2) |
+| IME text input | [`text-input-unstable-v3`](https://wayland.app/protocols/text-input-unstable-v3) |
+
+Compare compositor support in the [Wayland Protocols Table](https://absurdlysuspicious.github.io/wayland-protocols-table/).
+
+</details>
 
 ## Installation
 
