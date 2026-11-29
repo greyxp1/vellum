@@ -3,7 +3,7 @@ name: Update Nix inputs
 on:
   workflow_dispatch:
   schedule:
-    - cron: "7 8 * * 1"
+    - cron: "7 * * * *"
 
 permissions:
   contents: read
@@ -13,6 +13,8 @@ concurrency:
 
 jobs:
   prepare:
+    env:
+      NIX_CONFIG: "access-tokens = github.com=${{ secrets.GITHUB_TOKEN }}"
     runs-on: ubuntu-24.04
     outputs:
       changed: ${{ steps.update.outputs.changed }}
@@ -43,6 +45,8 @@ jobs:
           retention-days: 1
 
   build:
+    env:
+      NIX_CONFIG: "access-tokens = github.com=${{ secrets.GITHUB_TOKEN }}"
     needs: prepare
     if: needs.prepare.outputs.changed == 'true'
     strategy:
