@@ -224,8 +224,7 @@ pub(in crate::draw) fn geometry(kind: &ElementKind, style: Style) -> Geometry {
                 path,
                 kurbo::Stroke::new(f64::from(style.size))
                     .with_join(kurbo::Join::Miter)
-                    .with_caps(kurbo::Cap::Butt)
-                    .with_miter_limit(4.0),
+                    .with_caps(kurbo::Cap::Butt),
                 style.color,
             )
         }

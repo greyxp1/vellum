@@ -23,12 +23,13 @@ pub(crate) use self::editor::Action;
 pub(crate) use self::editor::Editor;
 use self::editor::EditorEffect;
 pub(crate) use self::scene::{ElementId, Point, Shadow, Style};
-pub(crate) use self::selection::CursorHint;
+use self::selection::CursorShape;
 use self::text_edit::TextEdit;
 pub(crate) use self::text_edit::{
-    CursorMove, Preedit, PreeditHint, PreeditSpan, TextInputBatch, TextInputSnapshot,
+    CursorMove, Preedit, PreeditSpan, TextInputBatch, TextInputSnapshot,
 };
 use crate::tool::Primitive;
+use wayland_protocols::wp::text_input::zv3::client::zwp_text_input_v3::PreeditHint;
 
 // Room for annotation and cursor shadows.
 const SHADOW_MARGIN: f64 = 10.0;
@@ -60,22 +61,15 @@ const CIRCLE_KAPPA: f64 = 0.552_284_749_830_793_6;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Cursor {
     Hidden,
-    Shape(CursorHint),
+    Shape(CursorShape),
     Tool(ToolCursor),
 }
 
 impl Cursor {
-    pub(crate) fn shape(self) -> Option<CursorHint> {
+    pub(crate) fn shape(self) -> Option<CursorShape> {
         match self {
             Self::Shape(hint) => Some(hint),
             Self::Hidden | Self::Tool(_) => None,
-        }
-    }
-
-    pub(crate) fn tool(self) -> Option<ToolCursor> {
-        match self {
-            Self::Tool(preview) => Some(preview),
-            Self::Hidden | Self::Shape(_) => None,
         }
     }
 }

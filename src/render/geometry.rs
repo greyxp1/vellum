@@ -1,25 +1,7 @@
 use kurbo::{Affine, BezPath, ParamCurve, ParamCurveNearest, PathSeg, Rect, Shape, Stroke};
-use peniko::Fill;
+use peniko::{Fill, Style as Paint};
 
 use crate::config::SvgIcon;
-
-#[derive(Debug, Clone)]
-pub enum Paint {
-    Fill(Fill),
-    Stroke(Stroke),
-}
-
-impl From<Fill> for Paint {
-    fn from(rule: Fill) -> Self {
-        Self::Fill(rule)
-    }
-}
-
-impl From<Stroke> for Paint {
-    fn from(stroke: Stroke) -> Self {
-        Self::Stroke(stroke)
-    }
-}
 
 #[derive(Debug, Clone)]
 pub(super) struct DrawCommand {
@@ -44,26 +26,10 @@ pub struct Contour {
 }
 
 pub struct LocalGeometry<'a> {
-    pub(super) geometry: Geometry,
-    pub(super) svg_icons: Vec<(&'a SvgIcon, kurbo::Vec2)>,
-    pub(super) origin: [f32; 2],
-    pub(super) size: [u32; 2],
-}
-
-impl<'a> LocalGeometry<'a> {
-    pub fn new(
-        geometry: Geometry,
-        svg_icons: Vec<(&'a SvgIcon, kurbo::Vec2)>,
-        origin: [f32; 2],
-        size: [u32; 2],
-    ) -> Self {
-        Self {
-            geometry,
-            svg_icons,
-            origin,
-            size,
-        }
-    }
+    pub geometry: Geometry,
+    pub svg_icons: Vec<(&'a SvgIcon, kurbo::Vec2)>,
+    pub origin: [f32; 2],
+    pub size: [u32; 2],
 }
 
 impl Geometry {

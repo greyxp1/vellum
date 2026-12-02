@@ -6,8 +6,9 @@ mod text;
 
 use crate::draw::Shadow;
 use crate::text::TextSpec;
+use geometry::DrawCommand;
 pub(crate) use geometry::{Contour, Geometry, LocalGeometry};
-use geometry::{DrawCommand, Paint};
+use peniko::Style as Paint;
 pub(crate) use text::contrasting_color;
 
 use kurbo::Affine;

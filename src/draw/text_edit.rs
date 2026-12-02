@@ -8,6 +8,7 @@ use parley::{
 };
 use unicode_segmentation::UnicodeSegmentation;
 
+use super::PreeditHint;
 use super::decorations::text_caret;
 use super::editor::Action;
 use super::scene::{Bounds, ElementId, Point, Style, text_spec};
@@ -37,15 +38,6 @@ struct EditGroup {
     kind: EditKind,
     cursor: usize,
     updated: Instant,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum PreeditHint {
-    Whole,
-    Selection,
-    SpellingError,
-    ComposeError,
-    Prediction,
 }
 
 #[derive(Clone, Copy)]

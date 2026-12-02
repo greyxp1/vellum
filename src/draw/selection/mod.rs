@@ -52,38 +52,28 @@ pub(super) enum Handle {
     Outline(i8, i8),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum CursorHint {
-    Crosshair,
-    Grab,
-    Grabbing,
-    NsResize,
-    EwResize,
-    NwseResize,
-    NeswResize,
-    Text,
-}
+pub(super) use wayland_protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::Shape as CursorShape;
 
-pub(super) fn cursor(handle: Handle, kind: &ElementKind) -> CursorHint {
+pub(super) fn cursor(handle: Handle, kind: &ElementKind) -> CursorShape {
     // Handles move along their normal, so pick the resize axis closest to it.
     let normal_angle = match handle {
         Handle::Edge(index) => {
             let ElementKind::Triangle { vertices } = kind else {
-                return CursorHint::Crosshair;
+                return CursorShape::Crosshair;
             };
             let edge = vertices[(index + 1) % 3] - vertices[index];
             edge.x.atan2(-edge.y)
         }
         Handle::Outline(x, y) => f32::from(y).atan2(f32::from(x)) + kind.rotation().0,
         Handle::Start | Handle::End | Handle::Vertex(_) => {
-            return CursorHint::Crosshair;
+            return CursorShape::Crosshair;
         }
     };
     match ((normal_angle / std::f32::consts::FRAC_PI_4).round() as i32).rem_euclid(4) {
-        0 => CursorHint::EwResize,
-        1 => CursorHint::NwseResize,
-        2 => CursorHint::NsResize,
-        _ => CursorHint::NeswResize,
+        0 => CursorShape::EwResize,
+        1 => CursorShape::NwseResize,
+        2 => CursorShape::NsResize,
+        _ => CursorShape::NeswResize,
     }
 }
 

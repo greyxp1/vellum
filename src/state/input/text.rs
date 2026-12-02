@@ -2,12 +2,11 @@ use std::{borrow::Cow, mem};
 
 use wayland_client::{Connection, Dispatch, Proxy, QueueHandle, WEnum};
 use wayland_protocols::wp::text_input::zv3::client::zwp_text_input_v3::{
-    Action as ProtocolAction, ChangeCause, ContentHint, ContentPurpose, Event,
-    PreeditHint as ProtocolPreeditHint, ZwpTextInputV3,
+    Action as ProtocolAction, ChangeCause, ContentHint, ContentPurpose, Event, ZwpTextInputV3,
 };
 
 use crate::OutputId;
-use crate::draw::{Action, Preedit, PreeditHint, PreeditSpan, TextInputBatch, TextInputSnapshot};
+use crate::draw::{Action, Preedit, PreeditSpan, TextInputBatch, TextInputSnapshot};
 use crate::state::State;
 
 const MAX_SURROUNDING_BYTES: usize = 4000;
@@ -238,13 +237,7 @@ impl Dispatch<ZwpTextInputV3, ()> for State {
             } => {
                 state.text_input.hints.push(PreeditSpan {
                     range: start as usize..end as usize,
-                    style: match hint {
-                        ProtocolPreeditHint::Selection => PreeditHint::Selection,
-                        ProtocolPreeditHint::SpellingError => PreeditHint::SpellingError,
-                        ProtocolPreeditHint::ComposeError => PreeditHint::ComposeError,
-                        ProtocolPreeditHint::Prediction => PreeditHint::Prediction,
-                        _ => PreeditHint::Whole,
-                    },
+                    style: hint,
                 });
             }
             // Language is informational; Vellum does not choose an IME language.

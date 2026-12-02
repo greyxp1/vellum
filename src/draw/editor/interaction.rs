@@ -1,6 +1,6 @@
 use super::{Document, Editor, ToolDefinition, drawing_kind};
 use crate::draw::scene::{Bounds, Element, ElementId, ElementKind, Point, Style, bounds_for};
-use crate::draw::selection::{self, CursorHint, Handle};
+use crate::draw::selection::{self, CursorShape, Handle};
 use crate::draw::text_edit::TextEdit;
 use crate::draw::{Cursor, Modifiers, PenMotion, ToolCursor, ToolOverride, freehand};
 use crate::text::text_line_height;
@@ -519,7 +519,7 @@ impl Editor {
             return (Cursor::Hidden, hovered);
         }
         let cursor = match cursor {
-            Cursor::Hidden | Cursor::Tool(_) if visible => Cursor::Shape(CursorHint::Crosshair),
+            Cursor::Hidden | Cursor::Tool(_) if visible => Cursor::Shape(CursorShape::Crosshair),
             _ => cursor,
         };
         (cursor, hovered)
@@ -545,18 +545,18 @@ impl Editor {
             }
             Some(Interaction::Freehand(..)) => return (Cursor::Hidden, None),
             Some(Interaction::Drawing { .. } | Interaction::Marquee { .. }) => {
-                CursorHint::Crosshair
+                CursorShape::Crosshair
             }
-            Some(Interaction::Moving { .. } | Interaction::Rotating(_)) => CursorHint::Grabbing,
-            Some(Interaction::EditingText(..)) => CursorHint::Text,
-            _ if self.picker.is_some() => CursorHint::Crosshair,
+            Some(Interaction::Moving { .. } | Interaction::Rotating(_)) => CursorShape::Grabbing,
+            Some(Interaction::EditingText(..)) => CursorShape::Text,
+            _ if self.picker.is_some() => CursorShape::Crosshair,
             _ => match effective_tool {
-                Primitive::Text => CursorHint::Text,
+                Primitive::Text => CursorShape::Text,
                 Primitive::Line
                 | Primitive::Arrow
                 | Primitive::Triangle
                 | Primitive::Rectangle
-                | Primitive::Ellipse => CursorHint::Crosshair,
+                | Primitive::Ellipse => CursorShape::Crosshair,
                 Primitive::Pen | Primitive::Eraser => {
                     return (self.tool_cursor(effective_id), None);
                 }
@@ -569,9 +569,9 @@ impl Editor {
                     }
                     let hit = self.hit_test(point);
                     let hint = if hit.is_some() {
-                        CursorHint::Grab
+                        CursorShape::Grab
                     } else {
-                        CursorHint::Crosshair
+                        CursorShape::Crosshair
                     };
                     let hovered = hit.filter(|id| !self.selected.contains(id));
                     return (Cursor::Shape(hint), Some(hovered));

@@ -29,7 +29,7 @@ use super::State;
 use crate::OutputId;
 use crate::cli::{Visibility, WhiteboardCommand};
 use crate::config::{BindingAction, DrawOn};
-use crate::draw::{self, Action, Cursor, CursorHint, DrawState, Modifiers, Point, ToolOverride};
+use crate::draw::{self, Action, Cursor, DrawState, Modifiers, Point, ToolOverride};
 use crate::tool::Primitive;
 
 const MAX_PENDING_PEN_SAMPLES: usize = 64;
@@ -130,8 +130,8 @@ impl CursorFocus {
             .editor()
             .pointer_feedback(point, modifiers, tool_override);
         let hovered = hovered.filter(|_| self.output.is_some());
-        let changed = draw.set_tool_cursor(match cursor.tool() {
-            Some(preview) if self.device.is_some() => {
+        let changed = draw.set_tool_cursor(match cursor {
+            Cursor::Tool(preview) if self.device.is_some() => {
                 let pen_tip = pen_tip.filter(|_| preview.tool == Primitive::Pen);
                 Some((pen_tip.unwrap_or(point), preview))
             }
@@ -143,25 +143,12 @@ impl CursorFocus {
                 .is_some_and(|shown| shown.shape() == cursor.shape())
         {
             match cursor.shape() {
-                Some(hint) => device.set_shape(serial, cursor_shape(hint)),
+                Some(hint) => device.set_shape(serial, hint),
                 None => hide(serial),
             }
             self.shown = Some(cursor);
         }
         Some(changed)
-    }
-}
-
-fn cursor_shape(hint: CursorHint) -> Shape {
-    match hint {
-        CursorHint::Crosshair => Shape::Crosshair,
-        CursorHint::Grab => Shape::Grab,
-        CursorHint::Grabbing => Shape::Grabbing,
-        CursorHint::NsResize => Shape::NsResize,
-        CursorHint::EwResize => Shape::EwResize,
-        CursorHint::NwseResize => Shape::NwseResize,
-        CursorHint::NeswResize => Shape::NeswResize,
-        CursorHint::Text => Shape::Text,
     }
 }
 

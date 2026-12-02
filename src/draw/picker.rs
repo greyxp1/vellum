@@ -72,9 +72,7 @@ fn push_color_preview(output: &mut Geometry, center: Point, color: Rgba, present
     path.move_to(center + (0.0, -4.0));
     path.line_to(center);
     path.line_to(center + (3.0, 2.0));
-    let stroke = kurbo::Stroke::new(1.8)
-        .with_caps(kurbo::Cap::Round)
-        .with_join(kurbo::Join::Round);
+    let stroke = kurbo::Stroke::new(1.8);
     output.push(path, stroke, contrasting_color(opaque(color)));
 }
 
@@ -184,12 +182,12 @@ pub(super) fn picker_geometry<'a>(
         let color = opaque(color);
         push_segment(&mut output, center, radii, segment, inset, border, color);
     }
-    Some(LocalGeometry::new(
-        output,
+    Some(LocalGeometry {
+        geometry: output,
         svg_icons,
         origin,
-        [PICKER_LAYER_SIZE; 2],
-    ))
+        size: [PICKER_LAYER_SIZE; 2],
+    })
 }
 
 const fn rgb_to_f32(r: u8, g: u8, b: u8, alpha: f32) -> [f32; 4] {
