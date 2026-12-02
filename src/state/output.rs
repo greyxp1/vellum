@@ -48,7 +48,7 @@ impl Output {
                 f64::from(scale) / 120.0
             });
         self.logical_size
-            .map(|size| (f64::from(size) * scale).round() as u32)
+            .map(|size| (f64::from(size) * scale).round().max(1.0) as u32)
     }
 
     pub(super) fn render_scale(&self) -> [f64; 2] {

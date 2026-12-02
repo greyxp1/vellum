@@ -353,7 +353,9 @@ impl Dispatch<ZwpTabletToolV2, (), State> for State {
             if !button_pressed
                 && !button_released
                 && frame.motion.is_some()
-                && (pen_held || (state.draw.editor().picker_active() && button_held))
+                && (pen_held
+                    || pen_released
+                    || (state.draw.editor().picker_active() && button_held))
             {
                 state.pointer_motion(pos, modifiers);
             }
