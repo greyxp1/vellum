@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use kurbo::{Affine, BezPath};
 use peniko::Fill;
-use tiny_skia_path::{Path as SvgPath, PathSegment};
+use usvg::tiny_skia_path::{self, Path as SvgPath, PathSegment};
 
 use crate::tool::Icon;
 

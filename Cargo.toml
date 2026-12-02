@@ -23,7 +23,7 @@ toml = { version = "0.9", default-features = false, features = ["std", "serde", 
 
 clap.workspace = true
 
-wayland-client = "0.31.11"
+wayland-client = { version = "0.31.11", features = ["system"] }
 # layer shell
 wayland-protocols-wlr = { version = "0.3.9", features = ["client"] }
 # Wayland protocol extensions
@@ -32,8 +32,6 @@ wayland-protocols = { version = "0.32.13", features = [
     "staging",
     "unstable",
 ] }
-# Provides the libwayland object pointers required to create the Vulkan surface.
-wayland-backend = { version = "0.3.11", features = ["client_system"] }
 
 wgpu = { version = "29.0.0", default-features = false, features = [
     "std",
@@ -58,7 +56,6 @@ rustix = { version = "1.1.2", features = ["event", "fs", "net", "process"] }
 
 kurbo = "0.13.1"
 perfect_freehand = "0.1.1"
-tiny-skia-path = "0.12"
 usvg = { version = "0.48", default-features = false }
 
 [build-dependencies]
