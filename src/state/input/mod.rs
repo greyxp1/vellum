@@ -285,16 +285,17 @@ impl State {
     }
 
     pub(super) fn apply_action(&mut self, action: Action) {
-        if self.freeze.capturing() && !matches!(action, Action::Cancel | Action::Clear) {
+        use BindingAction::*;
+        if self.freeze.capturing() && !matches!(action, Action::Shortcut(Cancel | Clear, _)) {
             return;
         }
         match action {
-            Action::Copy => {
+            Action::Shortcut(Copy, _) => {
                 self.copy_text();
                 return;
             }
-            Action::Cut if !self.copy_text() => return,
-            Action::Paste => {
+            Action::Shortcut(Cut, _) if !self.copy_text() => return,
+            Action::Shortcut(Paste, _) => {
                 self.paste_text();
                 return;
             }
@@ -302,7 +303,7 @@ impl State {
         }
         self.flush_pen_motion();
         self.pointer.released_pen_tip = None;
-        let clear_on_cancel = self.clear_on_cancel && matches!(action, Action::Cancel);
+        let clear_on_cancel = self.clear_on_cancel && matches!(action, Action::Shortcut(Cancel, _));
         let anchor = self.pointer.focus.position;
         let effect = self.draw.handle_action(action, anchor);
         if self.freeze.capturing() {

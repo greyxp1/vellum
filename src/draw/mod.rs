@@ -25,9 +25,7 @@ use self::editor::EditorEffect;
 pub(crate) use self::scene::{ElementId, Point, Shadow, Style};
 use self::selection::CursorShape;
 use self::text_edit::TextEdit;
-pub(crate) use self::text_edit::{
-    CursorMove, Preedit, PreeditSpan, TextInputBatch, TextInputSnapshot,
-};
+pub(crate) use self::text_edit::{Preedit, PreeditSpan, TextInputBatch, TextInputSnapshot};
 use crate::tool::Primitive;
 use wayland_protocols::wp::text_input::zv3::client::zwp_text_input_v3::PreeditHint;
 

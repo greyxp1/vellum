@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use xkbcommon::xkb;
 
-use crate::draw::{Action, CursorMove, Modifiers};
+use crate::draw::{Action, Modifiers};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -77,49 +77,17 @@ impl BindingAction {
         )
     }
 
-    fn movement(self) -> Option<CursorMove> {
-        Some(match self {
-            Self::Left => CursorMove::Left,
-            Self::Right => CursorMove::Right,
-            Self::Up => CursorMove::Up,
-            Self::Down => CursorMove::Down,
-            Self::WordLeft => CursorMove::WordLeft,
-            Self::WordRight => CursorMove::WordRight,
-            Self::Home => CursorMove::Home,
-            Self::End => CursorMove::End,
-            Self::TextStart => CursorMove::TextStart,
-            Self::TextEnd => CursorMove::TextEnd,
-            _ => return None,
-        })
-    }
-
     pub(crate) fn action(self, shift: bool) -> Option<Action> {
-        if let Some(movement) = self.movement() {
-            return Some(Action::MoveCursor(movement, shift));
+        match self {
+            Self::Draw
+            | Self::OpenPicker
+            | Self::Erase
+            | Self::ToggleWhiteboard
+            | Self::TogglePresentation
+            | Self::ToggleFreeze => None,
+            Self::Newline => Some(Action::InsertText("\n".into())),
+            _ => Some(Action::Shortcut(self, shift)),
         }
-        Some(match self {
-            Self::Undo => Action::Undo,
-            Self::Redo => Action::Redo,
-            Self::Copy => Action::Copy,
-            Self::Cut => Action::Cut,
-            Self::Paste => Action::Paste,
-            Self::SelectAll => Action::SelectAll,
-            Self::Delete => Action::Delete,
-            Self::Cancel => Action::Cancel,
-            Self::Clear => Action::Clear,
-            Self::ToggleFill => Action::ToggleFill,
-            Self::CycleShadow => Action::CycleShadow,
-            Self::BringForward => Action::BringForward,
-            Self::SendBackward => Action::SendBackward,
-            Self::BringToFront => Action::BringToFront,
-            Self::SendToBack => Action::SendToBack,
-            Self::ToggleEraser => Action::ToggleEraser,
-            Self::CommitText => Action::CommitText,
-            Self::Newline => Action::InsertText("\n".into()),
-            Self::Backspace => Action::Backspace,
-            Self::BackspaceWord => Action::BackspaceWord,
-            _ => return None,
-        })
     }
 }
 
@@ -329,7 +297,7 @@ impl Keybinds {
         let table = if text { "text_keybinds" } else { "keybinds" };
         let mut bindings: Vec<ResolvedKeybind> = Vec::new();
         for (action, keys) in configured {
-            let text_action = action.movement().is_some()
+            let text_action = action.motions().is_some()
                 || matches!(
                     action,
                     CommitText | Newline | Backspace | BackspaceWord | Copy | Cut | Paste
@@ -346,7 +314,7 @@ impl Keybinds {
                     format!("{table}: invalid shortcut {value:?} for {action:?}: {error}")
                 })?;
                 // Shift extends text selections for every configured navigation binding.
-                let selection = (text && action.movement().is_some() && !binding.modifiers.shift)
+                let selection = (text && action.motions().is_some() && !binding.modifiers.shift)
                     .then_some(Keybind {
                         modifiers: Modifiers {
                             shift: true,

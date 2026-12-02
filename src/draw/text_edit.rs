@@ -12,6 +12,7 @@ use super::PreeditHint;
 use super::decorations::text_caret;
 use super::editor::Action;
 use super::scene::{Bounds, ElementId, Point, Style, text_spec};
+use crate::config::BindingAction;
 use crate::render::Geometry;
 use crate::text::{TextFont, TextSpec, text_styles, with_text_context};
 
@@ -40,36 +41,24 @@ struct EditGroup {
     updated: Instant,
 }
 
-#[derive(Clone, Copy)]
-pub(crate) enum CursorMove {
-    Left,
-    Right,
-    Up,
-    Down,
-    WordLeft,
-    WordRight,
-    Home,
-    End,
-    TextStart,
-    TextEnd,
-}
+type CursorMotion = fn(&mut PlainEditorDriver<'_, ()>);
 
-impl CursorMove {
+impl BindingAction {
     /// Returns the Parley motions that move or extend the selection.
-    fn motions<'a>(self) -> [fn(&mut PlainEditorDriver<'a, ()>); 2] {
-        type Driver<'a> = PlainEditorDriver<'a, ()>;
-        match self {
-            Self::Left => [Driver::move_left, Driver::select_left],
-            Self::Right => [Driver::move_right, Driver::select_right],
-            Self::Up => [Driver::move_up, Driver::select_up],
-            Self::Down => [Driver::move_down, Driver::select_down],
-            Self::WordLeft => [Driver::move_word_left, Driver::select_word_left],
-            Self::WordRight => [Driver::move_word_right, Driver::select_word_right],
-            Self::Home => [Driver::move_to_line_start, Driver::select_to_line_start],
-            Self::End => [Driver::move_to_line_end, Driver::select_to_line_end],
-            Self::TextStart => [Driver::move_to_text_start, Driver::select_to_text_start],
-            Self::TextEnd => [Driver::move_to_text_end, Driver::select_to_text_end],
-        }
+    pub(crate) fn motions(self) -> Option<[CursorMotion; 2]> {
+        Some(match self {
+            Self::Left => [|d| d.move_left(), |d| d.select_left()],
+            Self::Right => [|d| d.move_right(), |d| d.select_right()],
+            Self::Up => [|d| d.move_up(), |d| d.select_up()],
+            Self::Down => [|d| d.move_down(), |d| d.select_down()],
+            Self::WordLeft => [|d| d.move_word_left(), |d| d.select_word_left()],
+            Self::WordRight => [|d| d.move_word_right(), |d| d.select_word_right()],
+            Self::Home => [|d| d.move_to_line_start(), |d| d.select_to_line_start()],
+            Self::End => [|d| d.move_to_line_end(), |d| d.select_to_line_end()],
+            Self::TextStart => [|d| d.move_to_text_start(), |d| d.select_to_text_start()],
+            Self::TextEnd => [|d| d.move_to_text_end(), |d| d.select_to_text_end()],
+            _ => return None,
+        })
     }
 }
 
@@ -311,6 +300,7 @@ impl TextEdit {
 
     /// Applies a text command, or returns None for actions the canvas handles.
     pub(super) fn apply(&mut self, action: &Action) -> Option<bool> {
+        use BindingAction::*;
         let insert = |text: &str| {
             if text.contains('\n') {
                 EditKind::Atomic
@@ -319,23 +309,28 @@ impl TextEdit {
             }
         };
         Some(match action {
-            Action::Undo => self.step(false),
-            Action::Redo => self.step(true),
-            Action::SelectAll => self.edit(None, true, |driver| driver.select_all()),
-            Action::Backspace => self.delete_grapheme(true),
-            Action::Delete => self.delete_grapheme(false),
-            Action::BackspaceWord => self.edit(Some(EditKind::Atomic), true, |driver| {
-                driver.backdelete_word()
-            }),
-            Action::MoveCursor(movement, extend) => self.move_cursor(*movement, *extend),
+            Action::Shortcut(Undo, _) => self.step(false),
+            Action::Shortcut(Redo, _) => self.step(true),
+            Action::Shortcut(SelectAll, _) => self.edit(None, true, |driver| driver.select_all()),
+            Action::Shortcut(Backspace, _) => self.delete_grapheme(true),
+            Action::Shortcut(Delete, _) => self.delete_grapheme(false),
+            Action::Shortcut(BackspaceWord, _) => {
+                self.edit(Some(EditKind::Atomic), true, |driver| {
+                    driver.backdelete_word()
+                })
+            }
+            Action::Shortcut(binding, extend) if let Some([to, select]) = binding.motions() => self
+                .edit(None, true, |driver| {
+                    if *extend { select(driver) } else { to(driver) }
+                }),
             Action::InsertText(text) => self.edit(Some(insert(text)), true, |driver| {
                 driver.insert_or_replace_selection(text)
             }),
             Action::PasteText(text) => self.edit(Some(EditKind::Atomic), true, |driver| {
                 driver.insert_or_replace_selection(text)
             }),
-            Action::Cut if self.editor.selected_text().is_none() => false,
-            Action::Cut => self.edit(Some(EditKind::Atomic), true, |driver| {
+            Action::Shortcut(Cut, _) if self.editor.selected_text().is_none() => false,
+            Action::Shortcut(Cut, _) => self.edit(Some(EditKind::Atomic), true, |driver| {
                 driver.delete_selection()
             }),
             _ => return None,
@@ -390,13 +385,6 @@ impl TextEdit {
             } else {
                 driver.delete_bytes_after_selection(len);
             }
-        })
-    }
-
-    fn move_cursor(&mut self, movement: CursorMove, extend: bool) -> bool {
-        self.edit(None, true, |driver| {
-            let [to, select] = movement.motions();
-            if extend { select(driver) } else { to(driver) }
         })
     }
 

@@ -12,7 +12,7 @@ use wayland_client::QueueHandle;
 
 use crate::OutputId;
 use crate::cli::{Visibility, WhiteboardCommand};
-use crate::config::DrawOn;
+use crate::config::{BindingAction, DrawOn};
 use crate::draw::{self, Action, Canvas, Presentation};
 use crate::render::GpuContext;
 use input::PendingPenMotion;
@@ -259,7 +259,7 @@ impl State {
     }
 
     pub(crate) fn clear(&mut self) {
-        self.apply_action(Action::Clear);
+        self.apply_action(Action::Shortcut(BindingAction::Clear, false));
     }
 
     pub(crate) fn select_tool(&mut self, tool: String) -> Result<(), String> {

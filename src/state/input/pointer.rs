@@ -646,7 +646,7 @@ impl State {
                 if std::mem::take(&mut pointer.eraser_dragging) {
                     self.pointer_up(pos, modifiers, false);
                 } else if short_click(press, time) {
-                    self.apply_action(Action::ToggleEraser);
+                    self.apply_action(Action::Shortcut(BindingAction::ToggleEraser, false));
                 }
             }
             PointerInput::Scroll(scroll) if self.draw.editor().picker_active() => {

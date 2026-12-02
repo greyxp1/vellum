@@ -373,7 +373,7 @@ impl Dispatch<WlKeyboard, ()> for State {
                 {
                     state.keyboard.cancel_repeat();
                     if binding == Some(BindingAction::Cancel) {
-                        state.apply_action(Action::Cancel);
+                        state.apply_action(Action::Shortcut(BindingAction::Cancel, false));
                     }
                     return;
                 }

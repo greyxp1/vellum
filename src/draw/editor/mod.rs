@@ -10,9 +10,9 @@ use super::history::{Entry as HistoryEntry, History};
 use super::picker::{Choice, Picker};
 use super::scene::{Element, ElementId, ElementKind, Point, Style};
 use super::selection;
-use super::text_edit::{CursorMove, TextEdit, TextInputBatch};
+use super::text_edit::{TextEdit, TextInputBatch};
 use crate::Rgba;
-use crate::config::{Property, ToolDefinition, ToolProperties};
+use crate::config::{BindingAction, Property, ToolDefinition, ToolProperties};
 use crate::tool::{Primitive, ToolId};
 use std::sync::Arc;
 
@@ -77,29 +77,11 @@ enum AdjustmentTarget {
 }
 
 pub(crate) enum Action {
-    Undo,
-    Redo,
-    SelectAll,
-    ToggleEraser,
-    ToggleFill,
-    CycleShadow,
-    Delete,
-    Clear,
-    Cancel,
-    CommitText,
-    Backspace,
-    BackspaceWord,
-    MoveCursor(CursorMove, bool),
+    /// A configured shortcut and whether Shift extends a text selection.
+    Shortcut(BindingAction, bool),
     InsertText(String),
-    Copy,
-    Cut,
-    Paste,
     PasteText(String),
     ApplyTextInput(TextInputBatch),
-    BringForward,
-    SendBackward,
-    BringToFront,
-    SendToBack,
 }
 
 #[derive(Default)]
@@ -329,6 +311,7 @@ impl Editor {
     }
 
     pub(in crate::draw) fn handle_action(&mut self, action: Action) -> EditorEffect {
+        use BindingAction::*;
         let mut effect = EditorEffect::default();
         if let Action::ApplyTextInput(batch) = action {
             let submit = batch.submit;
@@ -341,31 +324,30 @@ impl Editor {
             return effect;
         }
         let closed_picker = self.picker.take().is_some();
-        if closed_picker && matches!(action, Action::Cancel) {
+        if closed_picker && matches!(action, Action::Shortcut(Cancel, _)) {
             effect.changed = true;
             return effect;
         }
         if let Some(changed) = self.text_edit_mut().and_then(|edit| edit.apply(&action)) {
             effect.changed = changed;
-        } else {
-            match action {
-                Action::Undo => effect.changed = self.step_history(false),
-                Action::Redo => effect.changed = self.step_history(true),
-                Action::SelectAll => effect.changed = self.select_all(),
-                Action::ToggleEraser => effect.changed = self.toggle_eraser(),
-                Action::ToggleFill => {
-                    let adjustment = self.toggle_fill();
+        } else if let Action::Shortcut(binding, _) = action {
+            match binding {
+                Undo => effect.changed = self.step_history(false),
+                Redo => effect.changed = self.step_history(true),
+                SelectAll => effect.changed = self.select_all(),
+                ToggleEraser => effect.changed = self.toggle_eraser(),
+                ToggleFill | CycleShadow => {
+                    let adjustment = if binding == ToggleFill {
+                        self.toggle_fill()
+                    } else {
+                        self.cycle_shadow()
+                    };
                     effect.changed = adjustment.changed;
                     effect.feedback = adjustment.feedback;
                 }
-                Action::CycleShadow => {
-                    let adjustment = self.cycle_shadow();
-                    effect.changed = adjustment.changed;
-                    effect.feedback = adjustment.feedback;
-                }
-                Action::Delete => effect.changed = self.delete_selection(),
-                Action::Clear => effect.changed = self.clear(),
-                Action::Cancel => {
+                Delete => effect.changed = self.delete_selection(),
+                Clear => effect.changed = self.clear(),
+                Cancel => {
                     let cancelled = self.cancel_interaction();
                     if cancelled || !std::mem::take(&mut self.selected).is_empty() {
                         effect.changed = true;
@@ -373,11 +355,11 @@ impl Editor {
                         effect.deactivate = true;
                     }
                 }
-                Action::CommitText => effect.changed = self.commit_text(),
-                Action::BringForward => effect.changed = self.reorder(true, false),
-                Action::SendBackward => effect.changed = self.reorder(false, false),
-                Action::BringToFront => effect.changed = self.reorder(true, true),
-                Action::SendToBack => effect.changed = self.reorder(false, true),
+                CommitText => effect.changed = self.commit_text(),
+                BringForward => effect.changed = self.reorder(true, false),
+                SendBackward => effect.changed = self.reorder(false, false),
+                BringToFront => effect.changed = self.reorder(true, true),
+                SendToBack => effect.changed = self.reorder(false, true),
                 // Text commands need an active edit, and the caller owns the clipboard.
                 _ => {}
             }
