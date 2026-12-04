@@ -41,7 +41,7 @@ pub(crate) enum Command {
         /// Output JSON
         #[arg(long)]
         json: bool,
-        /// Test silently: 0=true, 1=false or Vellum not running, 2=error
+        /// Test a boolean field silently: 0=true, 1=false or Vellum not running, 2=error
         #[arg(long, requires = "field", conflicts_with = "json")]
         check: bool,
     },

@@ -1,4 +1,4 @@
-### Built-in tool defaults
+### Primitive defaults
 
 | Tool | Size | Roundness | System cursor | Scrolling defaults |
 | --- | --- | --- | --- | --- |
@@ -14,16 +14,19 @@
 
 ### `[tools.<name>]`
 
-| Property | Built-in default | Supported primitives | Supported values |
+| Property | Default | Supported primitives | Supported values |
 | --- | --- | --- | --- |
 | `primitive` | Required | All | `pen`, `line`, `arrow`, `triangle`, `rectangle`, `ellipse`, `text`, `eraser`, `select` |
-| `size` | Global `stroke_size` or built-in default above | All except `select` | Logical pixels within `size_range`. |
+| `size` | Global `stroke_size` or primitive default above | All except `select` | Overrides global `stroke_size`. |
+| `size_range` | Global setting or primitive default above | All except `select` | Overrides global `size_range`. |
+| `steps.size`<br>`steps.opacity`<br>`steps.roundness` | Global settings or primitive defaults above | Primitives supporting the corresponding property | Overrides global `steps.*`. |
+| `stops.size`<br>`stops.opacity`<br>`stops.roundness` | Global settings | Primitives supporting the corresponding property | Overrides global `stops.*`. Inherited size stops outside this tool's `size_range` are dropped. |
 | `roundness` | See table above | `pen`, `line`, `arrow`, `triangle`, `rectangle`, `text` | 0 (sharp) to 1 (round). |
 | `opacity` | Alpha of `default_color` | All except `eraser` and `select` | 0.05–1. |
-| `filled` | `default_fill_shapes` | `triangle`, `rectangle`, `ellipse` | Boolean. |
+| `filled` | `default_fill_shapes` | `triangle`, `rectangle`, `ellipse` | Overrides global `default_fill_shapes`. |
 | `background` | `false` | `text` | Boolean. Adds an automatic black or white background. |
-| `shadow` | `annotation_shadow` | All except `eraser` and `select` | `"grouped"`, `"separate"`, or `"none"`. |
-| `cursor.visible` | Global setting or preset above | All | Boolean. |
+| `shadow` | `annotation_shadow` | All except `eraser` and `select` | Overrides global `annotation_shadow`. |
+| `cursor.visible` | Global setting or primitive default above | All | Overrides global `cursor.visible`. |
 | `icon` | Matching icon | All | A primitive name, `"marker"`, or a table with an `svg` path relative to the config. |
 | `font.family` | `"sans-serif"` | `text` | Ordered [CSS font-family list](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/font-family#values) |
 | `font.weight` | `400` | `text` | [Weight](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/font-weight#common_weight_name_mapping) from 1 to 1000. |
