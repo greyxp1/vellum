@@ -15,12 +15,21 @@ fn main() -> std::io::Result<()> {
     println!("cargo:rerun-if-changed=Cargo.toml");
     println!("cargo:rerun-if-changed=src/cli.rs");
     println!("cargo:rerun-if-changed=src/tool.rs");
+    println!("cargo:rerun-if-env-changed=VELLUM_GEN_DIR");
 
-    let out_dir = PathBuf::from(std::env::var_os("OUT_DIR").ok_or(std::io::ErrorKind::NotFound)?);
+    // Opt in to an output base for generated man pages and completions with VELLUM_GEN_DIR.
+    // Relative paths resolve against the crate root.
+    let generated_dir = std::env::var_os("VELLUM_GEN_DIR").filter(|path| !path.is_empty());
+    let out_dir = PathBuf::from(
+        generated_dir
+            .clone()
+            .or_else(|| std::env::var_os("OUT_DIR"))
+            .ok_or(std::io::ErrorKind::NotFound)?,
+    );
     let man_dir = out_dir.join("man");
     let completions_dir = out_dir.join("completions");
     for output in [&man_dir, &completions_dir] {
-        if output.exists() {
+        if generated_dir.is_none() && output.exists() {
             std::fs::remove_dir_all(output)?;
         }
         std::fs::create_dir_all(output)?;

@@ -1,7 +1,8 @@
 use std::{
     env, fs,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Command,
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 use clap::{Parser, Subcommand};
@@ -29,42 +30,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .ok_or("xtask is not inside the Vellum workspace")?;
-    let output = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
-        .args([
-            "install",
-            "--locked",
-            "--message-format=json-render-diagnostics",
-            "--path",
-        ])
+    let generated = GeneratedDir::new()?;
+    let status = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
+        .args(["install", "--locked", "--path"])
         .arg(workspace)
         .arg("--root")
         .arg(&root)
-        .stderr(Stdio::inherit())
-        .output()?;
-    if !output.status.success() {
-        return Err(format!("cargo install failed with {}", output.status).into());
+        .env("VELLUM_GEN_DIR", &generated.0)
+        .status()?;
+    if !status.success() {
+        return Err(format!("cargo install failed with {status}").into());
     }
 
-    let messages = serde_json::Deserializer::from_slice(&output.stdout)
-        .into_iter::<serde_json::Value>()
-        .collect::<Result<Vec<_>, _>>()?;
-    let package = messages
-        .iter()
-        .find(|message| {
-            message["reason"] == "compiler-artifact" && message["target"]["name"] == "vellum"
-        })
-        .and_then(|message| message["package_id"].as_str())
-        .ok_or("cargo did not report the Vellum artifact")?;
-    let generated = messages
-        .iter()
-        .find(|message| {
-            message["reason"] == "build-script-executed" && message["package_id"] == package
-        })
-        .and_then(|message| message["out_dir"].as_str())
-        .map(Path::new)
-        .ok_or("cargo did not report Vellum's documentation directory")?;
-    let man_dir = generated.join("man");
-    let completions_dir = generated.join("completions");
+    let man_dir = generated.0.join("man");
+    let completions_dir = generated.0.join("completions");
 
     for entry in fs::read_dir(man_dir)? {
         let source = entry?.path();
@@ -118,4 +97,21 @@ fn install(source: &Path, destination: &Path) -> std::io::Result<()> {
     )?;
     std::fs::copy(source, destination)?;
     Ok(())
+}
+
+struct GeneratedDir(PathBuf);
+
+impl GeneratedDir {
+    fn new() -> Result<Self, Box<dyn std::error::Error>> {
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+        let path = env::temp_dir().join(format!("vellum-gen-{}-{nonce}", std::process::id()));
+        fs::create_dir(&path)?;
+        Ok(Self(path))
+    }
+}
+
+impl Drop for GeneratedDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
 }

@@ -35,6 +35,8 @@ rustPlatform.buildRustPackage {
 
   __structuredAttrs = true;
 
+  env.VELLUM_GEN_DIR = "generated";
+
   nativeBuildInputs = [
     installShellFiles
     pkg-config
@@ -48,19 +50,12 @@ rustPlatform.buildRustPackage {
   ];
 
   postInstall = ''
-    mapfile -d "" outputDirs < <(find target -type d -path "*/$cargoBuildType/*/out" \
-      -exec test -f '{}/completions/vellum.bash' ';' -print0)
-    if [ "''${#outputDirs[@]}" -ne 1 ]; then
-      echo "Expected one Vellum documentation directory, found ''${#outputDirs[@]}" >&2
-      exit 1
-    fi
-    outputDir=''${outputDirs[0]}
-    installManPage "$outputDir"/man/*.1 "$outputDir"/man/vellum.5
-    installShellCompletion "$outputDir"/completions/vellum.{bash,fish,nu} \
-      --zsh "$outputDir"/completions/_vellum
-    install -Dm644 "$outputDir"/completions/vellum.elv \
+    installManPage "$VELLUM_GEN_DIR"/man/*.1 "$VELLUM_GEN_DIR"/man/vellum.5
+    installShellCompletion "$VELLUM_GEN_DIR"/completions/vellum.{bash,fish,nu} \
+      --zsh "$VELLUM_GEN_DIR"/completions/_vellum
+    install -Dm644 "$VELLUM_GEN_DIR"/completions/vellum.elv \
       $out/share/elvish/lib/vellum.elv
-    install -Dm644 "$outputDir"/completions/_vellum.ps1 \
+    install -Dm644 "$VELLUM_GEN_DIR"/completions/_vellum.ps1 \
       $out/share/powershell/vellum.Completion.ps1
   '';
 
