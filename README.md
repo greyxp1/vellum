@@ -4,7 +4,6 @@ Vellum is a small native Wayland overlay for drawing directly over the live desk
 
 <img width="2560" height="1440" alt="image" src="https://github.com/user-attachments/assets/034a27fe-c17e-41c7-b7bf-9affadfaab09" />
 
-
 Vellum began as a fork of [Chameleos](https://github.com/Treeniks/chameleos) by Thomas Lindae.
 
 ## Compatibility
@@ -31,11 +30,10 @@ Compare compositor support in the [Wayland Protocols Table](https://absurdlysusp
 
 ## Installation
 
-### NixOS
+On NixOS, use the [NixOS module from nixpkgs](https://search.nixos.org/options?channel=unstable&query=vellum&type=options) for released versions.
 
-For released versions, use the [NixOS module from nixpkgs](https://search.nixos.org/options?channel=unstable&query=vellum&type=options).
-
-For Vellum main, use the flake module:
+<details>
+<summary>NixOS flake (master)</summary>
 
 ```nix
 {
@@ -55,37 +53,31 @@ For Vellum main, use the flake module:
 }
 ```
 
-### From source
+</details>
+
+<details>
+<summary>From source</summary>
 
 Install the dependencies for your distribution:
 
-<details>
-<summary>Arch dependencies</summary>
+**Arch**
 
 ```sh
 sudo pacman -S --needed base-devel git rust wayland libxkbcommon fontconfig mesa vulkan-icd-loader
 ```
 
-</details>
-
-<details>
-<summary>Debian 13+ dependencies</summary>
+**Debian 13+**
 
 ```sh
 sudo apt install build-essential git pkg-config rustup libwayland-dev libxkbcommon-dev libfontconfig-dev libgbm-dev libvulkan1
 rustup default stable
 ```
 
-</details>
-
-<details>
-<summary>Fedora dependencies</summary>
+**Fedora**
 
 ```sh
 sudo dnf install cargo gcc git pkgconf-pkg-config wayland-devel libxkbcommon-devel fontconfig-devel mesa-libgbm-devel vulkan-loader
 ```
-
-</details>
 
 Build and install to `~/.local`:
 
@@ -95,7 +87,11 @@ cd vellum
 cargo xtask install
 ```
 
+</details>
+
 ## Usage
+
+The [wiki](https://github.com/greyxp1/vellum/wiki) documents the latest release. For `master`, see [docs/](docs/).
 
 Run `vellum &` and bind `vellum toggle` to a compositor shortcut. For example, in niri:
 

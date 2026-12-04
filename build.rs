@@ -61,7 +61,6 @@ fn write_config_manual(path: &Path) -> std::io::Result<()> {
     )?;
     // Render the reference's headings, paragraphs and table rows as man paragraphs.
     for (page, section) in [
-        ("Configuration", "CONFIG FILE"),
         ("Global-settings", "GLOBAL SETTINGS"),
         ("Per-tool-settings", "PER-TOOL SETTINGS"),
         ("Keybinds", "KEYBINDS"),

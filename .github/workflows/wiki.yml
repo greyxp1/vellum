@@ -1,13 +1,13 @@
 name: Sync wiki
 
 on:
-  push:
-    branches: ["master"]
-    paths:
-      - ".github/workflows/wiki.yml"
-      - "docs/*.md"
-      - "docs/config/*.md"
+  release:
+    types: [published]
   workflow_dispatch:
+    inputs:
+      ref:
+        description: Ref to publish
+        type: string
 
 permissions:
   contents: write
@@ -17,12 +17,12 @@ concurrency:
 
 jobs:
   sync:
-    if: github.ref == 'refs/heads/master'
+    if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: master
+          ref: ${{ github.event.release.tag_name || inputs.ref || github.ref }}
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

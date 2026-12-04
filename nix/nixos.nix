@@ -31,7 +31,7 @@ in {
       };
       description = ''
         Configuration written to {file}`/etc/xdg/vellum/config.toml`.
-        See <https://github.com/greyxp1/vellum/wiki/Configuration>.
+        See <https://github.com/greyxp1/vellum/wiki>.
       '';
     };
     graphicsDriver = lib.mkOption {
