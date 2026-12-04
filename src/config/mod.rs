@@ -413,8 +413,6 @@ impl Settings {
             crate::cli::tool_name(&id).map_err(|error| format!("tools.{id}: {error}"))?;
             let prefix = format!("tools.{id}");
             let primitive = config.primitive;
-            let built_in = id == primitive.name();
-            let built_in_text = built_in && primitive == Primitive::Text;
             let unsupported = |field: &str| {
                 let tool = primitive.name();
                 Err(format!("{prefix}.{field} is not supported by {tool}"))
@@ -452,24 +450,7 @@ impl Settings {
                     return unsupported(field);
                 }
             }
-            if !built_in {
-                for (field, missing) in [
-                    ("icon", config.icon.is_none()),
-                    (
-                        "roundness",
-                        primitive.supports_roundness() && config.roundness.is_none(),
-                    ),
-                    (
-                        "background",
-                        primitive == Primitive::Text && config.background.is_none(),
-                    ),
-                ] {
-                    if missing {
-                        return Err(format!("{prefix}.{field} is required for custom tools"));
-                    }
-                }
-            }
-            let fallback_range = if built_in_text {
+            let fallback_range = if primitive == Primitive::Text {
                 file.size_range.resolve(SizeRange::TEXT)
             } else {
                 global_range
@@ -481,9 +462,9 @@ impl Settings {
                 .validate(&format!("{prefix}.size_range"))?;
             let values = PerProperty::try_new(|property| {
                 let value = config.value(property).unwrap_or_else(|| match property {
-                    Property::Size => range.clamp(match (built_in, primitive) {
-                        (true, Primitive::Text) => 16.0,
-                        (true, Primitive::Eraser) => 10.0,
+                    Property::Size => range.clamp(match primitive {
+                        Primitive::Text => 16.0,
+                        Primitive::Eraser => 10.0,
                         _ => stroke_size,
                     }),
                     Property::Opacity => default_color[3],
@@ -509,7 +490,7 @@ impl Settings {
             })?;
             let steps = PerProperty::try_new(|property| {
                 let default = match property {
-                    Property::Size if built_in_text => DEFAULT_TEXT_SIZE_STEP,
+                    Property::Size if primitive == Primitive::Text => DEFAULT_TEXT_SIZE_STEP,
                     Property::Size => 1.0,
                     Property::Opacity | Property::Roundness => 0.01,
                 };
@@ -539,7 +520,7 @@ impl Settings {
                     config
                         .font
                         .unwrap_or_default()
-                        .resolve(&prefix, built_in)
+                        .resolve(&prefix)
                         .map(Arc::new)
                 })
                 .transpose()?;
@@ -570,13 +551,14 @@ impl Settings {
                 steps,
                 stops,
                 font,
-                cursor: config.cursor.visible.or(file.cursor.visible).unwrap_or(
-                    !built_in
-                        || !matches!(
-                            primitive,
-                            Primitive::Pen | Primitive::Arrow | Primitive::Eraser
-                        ),
-                ),
+                cursor: config
+                    .cursor
+                    .visible
+                    .or(file.cursor.visible)
+                    .unwrap_or(!matches!(
+                        primitive,
+                        Primitive::Pen | Primitive::Arrow | Primitive::Eraser
+                    )),
             });
         }
         let resolve_id = |id: &str| {

@@ -10,27 +10,11 @@ pub(super) struct FontConfig {
 }
 
 impl FontConfig {
-    pub(super) fn resolve(
-        &self,
-        tool: &str,
-        built_in: bool,
-    ) -> Result<crate::text::TextFont, String> {
+    pub(super) fn resolve(&self, tool: &str) -> Result<crate::text::TextFont, String> {
         use parley::setting::Tag;
         use parley::style::{FontFamilyName, FontFeature, FontStyle, FontWeight};
 
         let prefix = format!("{tool}.font");
-        if !built_in {
-            for (field, missing) in [
-                ("family", self.family.is_none()),
-                ("weight", self.weight.is_none()),
-                ("style", self.style.is_none()),
-                ("features", self.features.is_none()),
-            ] {
-                if missing {
-                    return Err(format!("{prefix}.{field} is required for custom tools"));
-                }
-            }
-        }
         let family = FontFamilyName::parse_css_list(self.family.as_deref().unwrap_or("sans-serif"))
             .map(|name| name.map(FontFamilyName::into_owned))
             .collect::<Result<Vec<_>, _>>()
