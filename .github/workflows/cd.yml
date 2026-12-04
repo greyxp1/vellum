@@ -39,22 +39,24 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libfontconfig-dev libgbm-dev libwayland-dev libxkbcommon-dev
       - name: Build
-        run: cargo build --locked --release --target "${{ matrix.target }}"
+        run: |
+          set -euo pipefail
+          package_id=$(cargo metadata --locked --no-deps --format-version 1 | jq -er '.packages[] | select(.name == "vellum") | .id')
+          messages=$(mktemp)
+          cargo build --locked --release --target "${{ matrix.target }}" --message-format=json-render-diagnostics > "$messages"
+          output_dir=$(jq -er --arg id "$package_id" 'select(.reason == "build-script-executed" and .package_id == $id) | .out_dir' "$messages")
+          test -n "$output_dir"
+          test -f "$output_dir/completions/vellum.bash"
+          echo "OUTPUT_DIR=$output_dir" >> "$GITHUB_ENV"
+          rm "$messages"
       - name: Package
         run: |
           mkdir -p "$PACKAGE/share/man/"{man1,man5} "$PACKAGE/share/shell-completions"
           cp README.md LICENSE "target/${{ matrix.target }}/release/vellum" "$PACKAGE"
 
-          mapfile -d '' output_dirs < <(find "target/${{ matrix.target }}/release/build" -type d -path '*/vellum-*/out' \
-            -exec test -f '{}/completions/vellum.bash' ';' -print0)
-          if [ "${#output_dirs[@]}" -ne 1 ]; then
-            echo "Expected one Vellum documentation directory, found ${#output_dirs[@]}" >&2
-            exit 1
-          fi
-          output_dir=${output_dirs[0]}
-          cp "$output_dir/man"/*.1 "$PACKAGE/share/man/man1"
-          cp "$output_dir/man/vellum.5" "$PACKAGE/share/man/man5"
-          cp "$output_dir/completions"/* "$PACKAGE/share/shell-completions"
+          cp "$OUTPUT_DIR/man"/*.1 "$PACKAGE/share/man/man1"
+          cp "$OUTPUT_DIR/man/vellum.5" "$PACKAGE/share/man/man5"
+          cp "$OUTPUT_DIR/completions"/* "$PACKAGE/share/shell-completions"
 
           tar -czf "$PACKAGE.tar.gz" "$PACKAGE"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
