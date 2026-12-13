@@ -209,7 +209,14 @@ impl State {
         if outputs.is_empty() {
             return self.fail_freeze("Screen freeze unavailable: no output");
         }
-        if outputs.iter().any(|(_, output)| output.wgpu.is_none()) {
+        if outputs
+            .iter()
+            .any(|(_, output)| output.logical_size.contains(&0))
+        {
+            // Activation replaces the overlays. Retry as each receives its initial configure.
+            if self.freeze.defer_input {
+                return;
+            }
             return self.fail_freeze("Screen freeze unavailable: output is not ready");
         }
         self.freeze.generation = self.freeze.generation.wrapping_add(1);

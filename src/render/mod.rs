@@ -172,6 +172,12 @@ impl WgpuState {
         })
     }
 
+    // A new Wayland overlay on the same output can reuse the renderer and its caches.
+    pub(crate) fn replace_surface(&mut self, surface: wgpu::Surface<'static>) {
+        surface.configure(&self.device, &self.surface_config);
+        self.surface = surface;
+    }
+
     pub(crate) fn hide_annotations(&self) -> Result<Option<wgpu::SurfaceTexture>, String> {
         let Some(frame) = self.acquire_frame()? else {
             return Ok(None);

@@ -22,6 +22,9 @@ impl State {
         let Some(output_state) = self.wayland.outputs.get_mut(&output) else {
             return;
         };
+        if output_state.logical_size.contains(&0) {
+            return;
+        }
         log::trace!("rendering output {output} ({:?})", output_state.name);
         let scale = output_state.render_scale();
         let Some(wgpu) = output_state.wgpu.as_mut() else {
@@ -70,7 +73,7 @@ impl State {
         }
         let now = Instant::now();
         let can_render = |output: &Output| {
-            output.wgpu.is_some()
+            !output.logical_size.contains(&0)
                 && match output.render_retry {
                     Some(deadline) => now >= deadline,
                     None => !output.frame_pending || output.commit_pending,

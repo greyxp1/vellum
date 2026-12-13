@@ -166,9 +166,12 @@ impl State {
             self.pointer.restore_cursor();
             self.tablet.restore_cursors();
         }
-        if !was_active && mode == Mode::Desktop && self.freeze.on_activate {
-            self.freeze.defer_input = true;
-            self.start_freeze();
+        if !was_active {
+            if let Err(error) = self.raise_overlays() {
+                self.fatal_error = Some(error);
+                return;
+            }
+            self.freeze.defer_input = mode == Mode::Desktop && self.freeze.on_activate;
         }
         self.update_output_input();
         self.damage_presentation();

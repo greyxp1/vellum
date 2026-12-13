@@ -19,6 +19,8 @@ use crate::OutputId;
 use crate::draw::Point;
 use crate::render::{GpuContext, WgpuState};
 
+type FractionalScale = (WpFractionalScaleV1, WpViewport);
+
 pub(super) struct Output {
     pub(super) output: WlOutput,
     pub(super) name: String,
@@ -28,7 +30,7 @@ pub(super) struct Output {
     pub(super) integer_scale: i32,
     pub(super) preferred_scale: Option<u32>,
     // Fractional scaling is only bound together with the viewporter.
-    pub(super) fractional_scale: Option<(WpFractionalScaleV1, WpViewport)>,
+    pub(super) fractional_scale: Option<FractionalScale>,
     pub(super) surface: WlSurface,
     pub(super) layer_surface: ZwlrLayerSurfaceV1,
     pub(super) frame_pending: bool,
@@ -41,6 +43,16 @@ pub(super) struct Output {
 }
 
 impl Output {
+    fn destroy_surface(&mut self) {
+        self.frozen_surface.take();
+        if let Some((scale, viewport)) = self.fractional_scale.take() {
+            scale.destroy();
+            viewport.destroy();
+        }
+        self.layer_surface.destroy();
+        self.surface.destroy();
+    }
+
     fn buffer_size(&self) -> [u32; 2] {
         let scale = self
             .preferred_scale
@@ -85,9 +97,6 @@ impl State {
     }
 
     pub(super) fn add_output(&mut self, id: OutputId, version: u32) {
-        use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::Layer;
-        use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::Anchor;
-
         if self.wayland.outputs.contains_key(&id) {
             return;
         }
@@ -98,28 +107,7 @@ impl State {
             .xdg_output_manager
             .as_ref()
             .map(|manager| manager.get_xdg_output(&output, qh, id));
-        let surface = wayland.compositor.create_surface(qh, id);
-        let fractional_scale = wayland.fractional_scale_manager.as_ref().map(|manager| {
-            let viewporter = wayland.viewporter.as_ref().unwrap();
-            let viewport = viewporter.get_viewport(&surface, qh, ());
-            (manager.get_fractional_scale(&surface, qh, id), viewport)
-        });
-        let layer_surface = wayland.layer_shell.get_layer_surface(
-            &surface,
-            Some(&output),
-            Layer::Overlay,
-            "vellum".into(),
-            qh,
-            id,
-        );
-        layer_surface.set_anchor(Anchor::all());
-        layer_surface.set_keyboard_interactivity(KeyboardInteractivity::None);
-        layer_surface.set_exclusive_zone(-1);
-        let empty_region = wayland.compositor.create_region(qh, ());
-        surface.set_input_region(Some(&empty_region));
-        empty_region.destroy();
-        surface.commit();
-
+        let (surface, layer_surface, fractional_scale) = self.create_overlay(id, &output);
         self.wayland.outputs.insert(
             id,
             Output {
@@ -151,6 +139,62 @@ impl State {
         }
     }
 
+    fn create_overlay(
+        &self,
+        id: OutputId,
+        output: &WlOutput,
+    ) -> (WlSurface, ZwlrLayerSurfaceV1, Option<FractionalScale>) {
+        use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::Layer;
+        use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::Anchor;
+
+        let (wayland, qh) = (&self.wayland, &self.qhandle);
+        let surface = wayland.compositor.create_surface(qh, id);
+        let fractional_scale = wayland.fractional_scale_manager.as_ref().map(|manager| {
+            let viewporter = wayland.viewporter.as_ref().unwrap();
+            let viewport = viewporter.get_viewport(&surface, qh, ());
+            (manager.get_fractional_scale(&surface, qh, id), viewport)
+        });
+        let layer_surface = wayland.layer_shell.get_layer_surface(
+            &surface,
+            Some(output),
+            Layer::Overlay,
+            "vellum".into(),
+            qh,
+            id,
+        );
+        layer_surface.set_anchor(Anchor::all());
+        layer_surface.set_keyboard_interactivity(KeyboardInteractivity::None);
+        layer_surface.set_exclusive_zone(-1);
+        let empty_region = wayland.compositor.create_region(qh, ());
+        surface.set_input_region(Some(&empty_region));
+        empty_region.destroy();
+        surface.commit();
+
+        (surface, layer_surface, fractional_scale)
+    }
+
+    // Layer shell has no raise request. Niri stacks overlays in creation order,
+    // so an idle surface can be behind a bar or another full-screen input region.
+    pub(super) fn raise_overlays(&mut self) -> Result<(), String> {
+        for id in self.wayland.outputs.keys().copied().collect::<Vec<_>>() {
+            let (surface, layer, scale) =
+                self.create_overlay(id, &self.wayland.outputs[&id].output);
+            let output = self.wayland.outputs.get_mut(&id).unwrap();
+            if let (Some(gpu), Some(wgpu)) = (&self.gpu, &mut output.wgpu) {
+                wgpu.replace_surface(gpu.create_surface(&self.wayland.display, &surface)?);
+            }
+            output.destroy_surface();
+            output.surface = surface;
+            output.layer_surface = layer;
+            output.fractional_scale = scale;
+            output.logical_size = [0; 2];
+            output.frame_pending = false;
+            output.render_retry = None;
+            output.input_state = (false, false);
+        }
+        Ok(())
+    }
+
     pub(super) fn remove_output(&mut self, id: OutputId) {
         let Some(mut output) = self.wayland.outputs.remove(&id) else {
             return;
@@ -170,17 +214,11 @@ impl State {
             self.finish_interrupted_gesture(Some(pos));
         }
         self.invalidate_freeze();
-        output.frozen_surface.take();
         output.wgpu.take();
-        if let Some((scale, viewport)) = output.fractional_scale {
-            scale.destroy();
-            viewport.destroy();
-        }
+        output.destroy_surface();
         if let Some(xdg_output) = output.xdg_output {
             xdg_output.destroy();
         }
-        output.layer_surface.destroy();
-        output.surface.destroy();
         if output.output.version() >= 3 {
             output.output.release();
         }
@@ -367,6 +405,14 @@ impl Dispatch<ZwlrLayerSurfaceV1, OutputId> for State {
         _qhandle: &QueueHandle<Self>,
     ) {
         use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::Event;
+        let Some(output_state) = state
+            .wayland
+            .outputs
+            .get_mut(output)
+            .filter(|o| o.layer_surface == *layer_surface)
+        else {
+            return;
+        };
         match event {
             Event::Configure {
                 serial,
@@ -377,11 +423,8 @@ impl Dispatch<ZwlrLayerSurfaceV1, OutputId> for State {
                 if width == 0 || height == 0 {
                     return;
                 }
-                let Some(output_state) = state.wayland.outputs.get_mut(output) else {
-                    return;
-                };
                 let old_size = std::mem::replace(&mut output_state.logical_size, [width, height]);
-                if output_state.wgpu.is_some() {
+                if !old_size.contains(&0) {
                     // Input/focus changes can produce another configure with
                     // unchanged dimensions. Its acknowledgement needs no redraw.
                     if old_size != [width, height] {
@@ -393,26 +436,37 @@ impl Dispatch<ZwlrLayerSurfaceV1, OutputId> for State {
                 let [width, height] = output_state.buffer_size();
                 let can_shrink = output_state.fractional_scale.is_some();
                 let (surface, display) = (&output_state.surface, &state.wayland.display);
-                let wgpu = if let Some(gpu) = &state.gpu {
-                    gpu.create_surface(display, surface)
-                        .and_then(|surface| WgpuState::new(gpu, surface, width, height, can_shrink))
-                } else {
-                    GpuContext::new(display, surface, width, height, can_shrink).map(
-                        |(gpu, wgpu)| {
-                            state.gpu = Some(gpu);
-                            wgpu
-                        },
-                    )
-                };
-                match wgpu {
-                    Ok(wgpu) => output_state.wgpu = Some(wgpu),
-                    Err(error) => {
+                if let Some(wgpu) = &mut output_state.wgpu {
+                    if let Err(error) = wgpu.resize(width, height) {
                         state.fatal_error = Some(error);
                         return;
+                    }
+                } else {
+                    let wgpu = if let Some(gpu) = &state.gpu {
+                        gpu.create_surface(display, surface).and_then(|surface| {
+                            WgpuState::new(gpu, surface, width, height, can_shrink)
+                        })
+                    } else {
+                        GpuContext::new(display, surface, width, height, can_shrink).map(
+                            |(gpu, wgpu)| {
+                                state.gpu = Some(gpu);
+                                wgpu
+                            },
+                        )
+                    };
+                    match wgpu {
+                        Ok(wgpu) => output_state.wgpu = Some(wgpu),
+                        Err(error) => {
+                            state.fatal_error = Some(error);
+                            return;
+                        }
                     }
                 }
                 // Some compositors require a buffer with the initial configure.
                 state.render(*output);
+                if state.freeze.defer_input && !state.freeze.capturing() {
+                    state.start_freeze();
+                }
             }
             Event::Closed => {
                 state.remove_output(*output);
