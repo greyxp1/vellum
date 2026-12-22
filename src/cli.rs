@@ -86,8 +86,12 @@ pub(crate) enum Command {
     /// Leaving drawing mode saves a copy with an -edited suffix beside the original. Nothing is
     /// saved without annotations, so clear them to discard the edit.
     Edit {
-        #[arg(value_parser = absolute_path, value_hint = clap::ValueHint::FilePath)]
+        /// Image path, or - to read from stdin and write to stdout
+        #[arg(value_parser = image_path, value_hint = clap::ValueHint::FilePath)]
         image: String,
+        /// Write the result to stdout instead, or the original without annotations
+        #[arg(long, default_value_if("image", "-", "true"))]
+        stdout: bool,
     },
     /// Manage the whiteboard
     #[command(subcommand, mut_subcommands(visibility_help([
@@ -127,7 +131,10 @@ fn visibility_help(
 }
 
 // The overlay resolves paths from its own working directory.
-fn absolute_path(value: &str) -> Result<String, String> {
+fn image_path(value: &str) -> Result<String, String> {
+    if value == "-" {
+        return Ok(value.into());
+    }
     std::path::absolute(value)
         .map_err(|error| error.to_string())?
         .into_os_string()

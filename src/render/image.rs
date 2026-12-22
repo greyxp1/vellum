@@ -1,6 +1,7 @@
 //! Loading an edited image and rendering it with its annotations.
 
-use std::path::Path;
+use std::fs::File;
+use std::io::Read;
 
 use kurbo::Affine;
 use vello_hybrid::Pixmap;
@@ -24,15 +25,18 @@ impl Image {
 }
 
 impl GpuContext {
-    pub(crate) fn load_image(&self, path: &Path) -> Result<Image, String> {
+    pub(crate) fn load_image(&self, file: &mut File) -> Result<Image, String> {
         // Reading a pipe would block the overlay.
-        if !std::fs::metadata(path)
+        if !file
+            .metadata()
             .map_err(|error| error.to_string())?
             .is_file()
         {
             return Err("not a regular file".into());
         }
-        let data = std::fs::read(path).map_err(|error| error.to_string())?;
+        let mut data = Vec::new();
+        file.read_to_end(&mut data)
+            .map_err(|error| error.to_string())?;
         // The header holds the size, so oversized images fail before they are decoded.
         let dimension = |at: usize| {
             let bytes = data.get(at..at + 4)?;

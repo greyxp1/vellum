@@ -368,6 +368,10 @@ impl DrawState {
         adjustment.hit_stop
     }
 
+    pub(crate) fn has_image_annotations(&self) -> bool {
+        self.editor.is_editing_text() || !self.editor.canvas_elements(Canvas::Image).is_empty()
+    }
+
     pub(crate) fn show_error(&mut self, label: String, at: Point) {
         self.show_feedback(label, at, ERROR_DURATION);
         self.record_overlay(true);

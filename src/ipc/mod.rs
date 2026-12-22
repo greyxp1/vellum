@@ -1,10 +1,11 @@
 mod client;
 
-pub(crate) use client::send;
+pub(crate) use client::{edit, request, send};
 
 use std::fs::File;
 use std::io::IoSliceMut;
 use std::mem::MaybeUninit;
+use std::os::fd::OwnedFd;
 use std::os::linux::net::SocketAddrExt;
 use std::os::unix::net::{SocketAddr, UnixDatagram};
 use std::path::PathBuf;
@@ -16,6 +17,15 @@ use crate::cli::Visibility::{Hide, Show, Toggle};
 use crate::cli::WhiteboardCommand::{self as Board, Visibility as BoardView};
 use crate::cli::{self, Command, StatusField, ToolSetting};
 use crate::tool::Shadow;
+
+/// An edit sends its image and, when the client waits for the result, a pipe.
+const MAX_FDS: usize = 2;
+
+pub(crate) struct Received {
+    pub size: usize,
+    pub sender: Option<SocketAddrAny>,
+    pub fds: Vec<OwnedFd>,
+}
 
 fn control_socket_addresses() -> Result<[SocketAddr; 2], String> {
     use std::os::unix::ffi::OsStrExt;
@@ -83,8 +93,9 @@ impl ControlSocket {
     pub(crate) fn recv(
         socket: &UnixDatagram,
         message: &mut [u8],
-    ) -> std::io::Result<Option<(usize, Option<SocketAddrAny>)>> {
-        let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmCredentials(1))];
+    ) -> std::io::Result<Option<Received>> {
+        let mut space =
+            [MaybeUninit::uninit(); rustix::cmsg_space!(ScmCredentials(1), ScmRights(MAX_FDS))];
         let mut ancillary = RecvAncillaryBuffer::new(&mut space);
         let received = rustix::net::recvmsg(
             socket,
@@ -92,14 +103,25 @@ impl ControlSocket {
             &mut ancillary,
             RecvFlags::CMSG_CLOEXEC,
         )?;
-        let authorized = ancillary.drain().any(|message| {
-            matches!(message, RecvAncillaryMessage::ScmCredentials(credentials)
-                if credentials.uid == rustix::process::geteuid())
-        });
+        let mut authorized = false;
+        let mut fds = Vec::new();
+        for message in ancillary.drain() {
+            match message {
+                RecvAncillaryMessage::ScmCredentials(credentials) => {
+                    authorized = credentials.uid == rustix::process::geteuid();
+                }
+                RecvAncillaryMessage::ScmRights(received) => fds.extend(received),
+                _ => {}
+            }
+        }
         if !authorized || received.flags.contains(rustix::net::ReturnFlags::CTRUNC) {
             return Ok(None);
         }
-        Ok(Some((received.bytes, received.address)))
+        Ok(Some(Received {
+            size: received.bytes,
+            sender: received.address,
+            fds,
+        }))
     }
 }
 
@@ -154,7 +176,8 @@ impl Command {
         };
         match self {
             Self::Use { tool } => format!("use={tool}"),
-            Self::Edit { image } => format!("edit={image}"),
+            Self::Edit { stdout: true, .. } => "edit".into(),
+            Self::Edit { image, .. } => format!("edit={image}"),
             Self::Set { tool, setting } => {
                 let (property, value) = match setting {
                     ToolSetting::Size { value } => ("size", value.to_string()),
@@ -214,8 +237,13 @@ impl Command {
                 let image = std::str::from_utf8(image).map_err(|_| "invalid image path")?;
                 Ok(Self::Edit {
                     image: image.into(),
+                    stdout: false,
                 })
             }
+            b"edit" => Ok(Self::Edit {
+                image: String::new(),
+                stdout: true,
+            }),
             _ if message.starts_with(b"set=") || message.starts_with(b"set@") => {
                 let (_, tool, setting) = split_request(text("invalid setter request")?);
                 let setting = setting.ok_or("missing setting")?;

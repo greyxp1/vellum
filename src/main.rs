@@ -82,15 +82,14 @@ fn run_command(command: &Command) -> Result<ExitCode, String> {
         field, tool, check, ..
     } = command
     else {
-        let reply = matches!(
-            command,
-            Command::Set { .. } | Command::Use { .. } | Command::Edit { .. }
-        );
-        return match ipc::send(command, reply)? {
-            None if reply => Err("overlay is not running".into()),
-            Some(response) if response != "ok" => Err("invalid command response".into()),
-            _ => Ok(ExitCode::SUCCESS),
-        };
+        match command {
+            Command::Edit { image, stdout } => ipc::edit(command, image, *stdout)?,
+            Command::Set { .. } | Command::Use { .. } => ipc::request(command, &[])?,
+            _ => {
+                ipc::send(command, &[], false)?;
+            }
+        }
+        return Ok(ExitCode::SUCCESS);
     };
     if tool.is_some() && field.is_some_and(|field| !field.is_tool_field()) {
         return Err("--target requires a tool property".into());
@@ -98,7 +97,7 @@ fn run_command(command: &Command) -> Result<ExitCode, String> {
     if *check && field.is_none_or(|field| !field.is_boolean()) {
         return Err("--check requires a boolean field".into());
     }
-    let response = ipc::send(command, true)?;
+    let response = ipc::send(command, &[], true)?;
     if *check {
         return match response.as_deref() {
             Some("true") => Ok(ExitCode::SUCCESS),

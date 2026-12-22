@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::os::fd::{AsFd, OwnedFd};
 use std::time::Instant;
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
@@ -6,7 +7,7 @@ use wayland_client::backend::WaylandError;
 
 use crate::cli::{Command, MAX_COMMAND_SIZE};
 use crate::config::{Config, Settings};
-use crate::ipc::ControlSocket;
+use crate::ipc::{ControlSocket, Received};
 use crate::state::{self, State};
 
 // Yield to drawing, input and the other endpoint even when a queue stays full.
@@ -66,7 +67,7 @@ pub(crate) fn run(mut settings: Settings, mut config: Config) -> Result<(), Stri
                     tv_nsec: remaining.subsec_nanos() as _,
                 }
             });
-        let (wayland_ready, socket_ready, config_ready) = {
+        let (wayland_ready, socket_ready, config_ready, image_client_gone) = {
             let mut fds = vec![
                 PollFd::new(
                     &event_queue,
@@ -83,6 +84,11 @@ pub(crate) fn run(mut settings: Settings, mut config: Config) -> Result<(), Stri
                     || PollFd::new(&sockets[0], PollFlags::empty()),
                     |fd| PollFd::new(fd, PollFlags::IN),
                 ),
+                // A closed pipe reports an error without being asked to.
+                PollFd::from_borrowed_fd(
+                    state.image_client().unwrap_or(sockets[0].as_fd()),
+                    PollFlags::empty(),
+                ),
             ];
             fds.extend(state.clipboard_poll_fds());
             if let Err(error) = poll(&mut fds, timeout.as_ref()) {
@@ -95,6 +101,7 @@ pub(crate) fn run(mut settings: Settings, mut config: Config) -> Result<(), Stri
                 fds[0].revents().contains(PollFlags::IN),
                 [1, 2].map(|index| fds[index].revents().contains(PollFlags::IN)),
                 fds[3].revents().contains(PollFlags::IN),
+                fds[4].revents().contains(PollFlags::ERR),
             )
         };
         if wayland_ready {
@@ -108,6 +115,9 @@ pub(crate) fn run(mut settings: Settings, mut config: Config) -> Result<(), Stri
         if config_ready {
             config.changed();
         }
+        if image_client_gone {
+            state.image_client_gone();
+        }
 
         for (socket, ready) in sockets.iter().zip(socket_ready) {
             if !ready {
@@ -115,7 +125,8 @@ pub(crate) fn run(mut settings: Settings, mut config: Config) -> Result<(), Stri
             }
             let mut message = [0; MAX_COMMAND_SIZE + 1];
             for _ in 0..MAX_SOCKET_BATCH {
-                let (size, sender) = match ControlSocket::recv(socket, &mut message) {
+                let Received { size, sender, fds } = match ControlSocket::recv(socket, &mut message)
+                {
                     Ok(Some(message)) => message,
                     Ok(None) => continue,
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => break,
@@ -126,8 +137,15 @@ pub(crate) fn run(mut settings: Settings, mut config: Config) -> Result<(), Stri
                     Some(Err("command is too large".into()))
                 } else {
                     match Command::deserialize(&message[..size]) {
-                        Ok(Command::Exit) => return Ok(()),
-                        Ok(command) => handle(&mut state, command),
+                        Ok(Command::Exit) => {
+                            // An image that cannot be saved stays open.
+                            state.set_input_active(false);
+                            if !state.is_active() {
+                                return Ok(());
+                            }
+                            None
+                        }
+                        Ok(command) => handle(&mut state, command, fds),
                         Err(error) => {
                             log::warn!("ignored socket message: {error}");
                             Some(Err(error.into()))
@@ -150,12 +168,19 @@ pub(crate) fn run(mut settings: Settings, mut config: Config) -> Result<(), Stri
 }
 
 /// Applies a command and returns the reply for commands that expect one.
-fn handle(state: &mut State, command: Command) -> Option<Result<Cow<'static, str>, String>> {
+fn handle(
+    state: &mut State,
+    command: Command,
+    fds: Vec<OwnedFd>,
+) -> Option<Result<Cow<'static, str>, String>> {
     let ok = |result: Result<(), String>| Some(result.map(|()| "ok".into()));
     match command {
         Command::Use { tool } => return ok(state.select_tool(tool)),
         Command::Set { tool, setting } => return ok(state.set_tool_setting(tool, setting)),
-        Command::Edit { image } => return ok(state.edit_image(image.into())),
+        Command::Edit { image, stdout } => {
+            let path = (!stdout).then(|| image.into());
+            return ok(state.edit_image(path, fds));
+        }
         Command::Status {
             field, tool, json, ..
         } => return Some(state.status_reply(field, tool, json)),

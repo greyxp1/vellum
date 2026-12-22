@@ -10,18 +10,16 @@ use crate::render::{Image, Previews, SceneItem, Viewport, WgpuState};
 use crate::text::TextSpec;
 
 impl DrawState {
-    /// Renders the annotated image at its own size as a PNG, or `None` without annotations.
+    /// Renders the annotated image at its own size as a PNG.
     pub(crate) fn export_image(
         &self,
         wgpu: &mut WgpuState,
         image: &Image,
         scale: [f64; 2],
-    ) -> Result<Option<Vec<u8>>, String> {
-        let elements = self.editor.canvas_elements(Canvas::Image);
-        if elements.is_empty() {
-            return Ok(None);
-        }
-        let items: Vec<_> = elements
+    ) -> Result<Vec<u8>, String> {
+        let items: Vec<_> = self
+            .editor
+            .canvas_elements(Canvas::Image)
             .iter()
             .map(|element| {
                 annotation_item(
@@ -32,7 +30,7 @@ impl DrawState {
                 )
             })
             .collect();
-        wgpu.export_image(&items, image, scale).map(Some)
+        wgpu.export_image(&items, image, scale)
     }
 
     pub fn render(
