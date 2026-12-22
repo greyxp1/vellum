@@ -82,7 +82,10 @@ fn run_command(command: &Command) -> Result<ExitCode, String> {
         field, tool, check, ..
     } = command
     else {
-        let reply = matches!(command, Command::Set { .. } | Command::Use { .. });
+        let reply = matches!(
+            command,
+            Command::Set { .. } | Command::Use { .. } | Command::Edit { .. }
+        );
         return match ipc::send(command, reply)? {
             None if reply => Err("overlay is not running".into()),
             Some(response) if response != "ok" => Err("invalid command response".into()),

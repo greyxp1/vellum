@@ -91,6 +91,10 @@ impl TabletState {
         self.gesture_owner.is_some()
     }
 
+    pub(super) fn gesture_position(&self) -> Option<Point> {
+        self.tools.get(self.gesture_owner.as_ref()?)?.focus.position
+    }
+
     /// Ends the gesture. Suppression keeps held input so its release drains.
     pub(super) fn cancel_gesture(&mut self, suppress: bool) {
         self.gesture_owner = None;
@@ -270,9 +274,8 @@ impl Dispatch<ZwpTabletToolV2, (), State> for State {
             tool.eraser = matches!(tool_type, WEnum::Value(Type::Eraser));
         }
         let output = tool.focus.output;
-        let origin = output
-            .and_then(|output| state.wayland.outputs.get(&output))
-            .map_or_else(Point::default, |output| output.origin);
+        let origin = output.map_or_else(Point::default, |output| state.output_origin(output));
+        let tool = state.tablet.tools.get_mut(tablet_tool).unwrap();
         let Some(frame) = tool.frame.dispatch(event, origin, &mut tool.buttons_held) else {
             return;
         };

@@ -91,6 +91,7 @@ impl State {
                     Mode::Inactive => "inactive",
                     Mode::Desktop => "desktop",
                     Mode::Whiteboard => "whiteboard",
+                    Mode::Image => "image",
                 }
                 .into(),
             ),

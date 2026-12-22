@@ -2,13 +2,39 @@
 
 use super::decorations::{text_cursor_rectangle, text_preedit_span, tool_cursor_geometry};
 use super::editor::LiveElement;
-use super::scene::{self, ElementKind};
-use super::{DrawState, Feedback, Point, Shadow, TextInputSnapshot};
+use super::scene::{self, Element, ElementKind};
+use super::{Canvas, DrawState, Feedback, Point, Shadow, TextInputSnapshot};
 use crate::OutputId;
-use crate::render::{Previews, SceneItem, Viewport, WgpuState};
+use crate::config::PresentationSettings;
+use crate::render::{Image, Previews, SceneItem, Viewport, WgpuState};
 use crate::text::TextSpec;
 
 impl DrawState {
+    /// Renders the annotated image at its own size as a PNG, or `None` without annotations.
+    pub(crate) fn export_image(
+        &self,
+        wgpu: &mut WgpuState,
+        image: &Image,
+        scale: [f64; 2],
+    ) -> Result<Option<Vec<u8>>, String> {
+        let elements = self.editor.canvas_elements(Canvas::Image);
+        if elements.is_empty() {
+            return Ok(None);
+        }
+        let items: Vec<_> = elements
+            .iter()
+            .map(|element| {
+                annotation_item(
+                    element,
+                    element.into(),
+                    1.0,
+                    self.editor.presentation_settings,
+                )
+            })
+            .collect();
+        wgpu.export_image(&items, image, scale).map(Some)
+    }
+
     pub fn render(
         &mut self,
         output: OutputId,
@@ -103,27 +129,12 @@ impl DrawState {
                 {
                     items.push(SceneItem::Contour(&contours[index]));
                 }
-                let ElementKind::Text {
-                    origin,
-                    text,
-                    scale,
-                    rotation,
-                } = live.kind
-                else {
-                    let (geometry, opacity) = if live.resized {
-                        let geometry = scene::geometry(live.kind, live.style);
-                        (std::borrow::Cow::Owned(geometry), remaining)
-                    } else {
-                        element.presentation_geometry(remaining, self.editor.presentation_settings)
-                    };
-                    let offset = [live.offset.x, live.offset.y];
-                    let shadow = live.style.shadow;
-                    items.push(SceneItem::Geometry(geometry, offset, opacity, shadow));
-                    continue;
-                };
-                let origin = *origin + live.offset;
-                let spec = scene::text_spec(text.layout(), origin, live.style, *scale, *rotation);
-                items.push(SceneItem::Text(spec, remaining, live.style.shadow));
+                items.push(annotation_item(
+                    element,
+                    live,
+                    remaining,
+                    self.editor.presentation_settings,
+                ));
             }
             if let Some(edit) = active_text.filter(|edit| edit.id.is_none()) {
                 items.push(SceneItem::Text(edit.spec(), 1.0, edit.style.shadow));
@@ -218,6 +229,7 @@ impl DrawState {
             picker.as_ref(),
             Viewport {
                 background: presentation.background,
+                image: presentation.image,
                 cursor_shadow: self.cursor_shadow,
                 origin: [origin.x, origin.y],
                 scale,
@@ -236,4 +248,32 @@ impl DrawState {
         }
         Ok(())
     }
+}
+
+fn annotation_item<'a>(
+    element: &'a Element,
+    live: LiveElement<'a>,
+    remaining: f32,
+    settings: PresentationSettings,
+) -> SceneItem<'a> {
+    let shadow = live.style.shadow;
+    let ElementKind::Text {
+        origin,
+        text,
+        scale,
+        rotation,
+    } = live.kind
+    else {
+        let (geometry, opacity) = if live.resized {
+            let geometry = scene::geometry(live.kind, live.style);
+            (std::borrow::Cow::Owned(geometry), remaining)
+        } else {
+            element.presentation_geometry(remaining, settings)
+        };
+        let offset = [live.offset.x, live.offset.y];
+        return SceneItem::Geometry(geometry, offset, opacity, shadow);
+    };
+    let origin = *origin + live.offset;
+    let spec = scene::text_spec(text.layout(), origin, live.style, *scale, *rotation);
+    SceneItem::Text(spec, remaining, shadow)
 }

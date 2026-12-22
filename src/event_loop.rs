@@ -155,6 +155,7 @@ fn handle(state: &mut State, command: Command) -> Option<Result<Cow<'static, str
     match command {
         Command::Use { tool } => return ok(state.select_tool(tool)),
         Command::Set { tool, setting } => return ok(state.set_tool_setting(tool, setting)),
+        Command::Edit { image } => return ok(state.edit_image(image.into())),
         Command::Status {
             field, tool, json, ..
         } => return Some(state.status_reply(field, tool, json)),

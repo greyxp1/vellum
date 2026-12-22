@@ -6,6 +6,8 @@ use super::control_socket_addresses;
 use crate::cli::Command;
 
 const SOCKET_TIMEOUT: Duration = Duration::from_secs(1);
+// The overlay replies once it has decoded the image.
+const EDIT_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Sends a command and, with `reply`, returns the overlay's response or `None`
 /// when the overlay is not running.
@@ -29,7 +31,11 @@ pub(crate) fn send(command: &Command, reply: bool) -> Result<Option<String>, Str
         Err(error) => return Err(format!("could not connect to the overlay: {error}")),
         Ok(()) if !reply => {}
         Ok(()) => socket
-            .set_read_timeout(Some(SOCKET_TIMEOUT))
+            .set_read_timeout(Some(if matches!(command, Command::Edit { .. }) {
+                EDIT_TIMEOUT
+            } else {
+                SOCKET_TIMEOUT
+            }))
             .map_err(|error| format!("could not configure control socket: {error}"))?,
     }
     let not_running = |error: &std::io::Error| reply && error.kind() == ConnectionRefused;

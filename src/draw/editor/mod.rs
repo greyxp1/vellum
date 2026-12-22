@@ -100,7 +100,8 @@ pub(crate) struct Editor {
     tool_wheel: Vec<ToolId>,
     // IDs and initial stacking orders increase on insertion.
     document: Document,
-    other_document: Document,
+    // The documents of inactive canvases, indexed by canvas.
+    parked: [Document; 3],
     pub(in crate::draw) canvas: super::Canvas,
     pub(crate) presentation: bool,
     pub(in crate::draw) presentation_settings: crate::config::PresentationSettings,
@@ -121,8 +122,11 @@ pub(crate) struct Editor {
 impl Editor {
     pub(in crate::draw) fn switch_canvas(&mut self, canvas: super::Canvas) {
         if self.canvas != canvas {
-            std::mem::swap(&mut self.document, &mut self.other_document);
+            std::mem::swap(&mut self.document, &mut self.parked[self.canvas as usize]);
+            std::mem::swap(&mut self.document, &mut self.parked[canvas as usize]);
             self.canvas = canvas;
+            // Each edited image starts with an empty canvas.
+            self.parked[super::Canvas::Image as usize] = Document::default();
         }
     }
 
@@ -130,15 +134,20 @@ impl Editor {
         if self.canvas == canvas {
             &self.document.elements
         } else {
-            &self.other_document.elements
+            &self.parked[canvas as usize].elements
         }
+    }
+
+    /// Image annotations stay until saved, even in presentation mode.
+    fn annotations_fade(&self) -> bool {
+        self.presentation && self.canvas != super::Canvas::Image
     }
 
     pub(in crate::draw) fn clear_whiteboard(&mut self) -> bool {
         if self.canvas == super::Canvas::Whiteboard {
             self.clear()
         } else {
-            self.other_document.clear()
+            self.parked[super::Canvas::Whiteboard as usize].clear()
         }
     }
 
@@ -155,7 +164,7 @@ impl Editor {
             default_color: [r, g, b],
             tool_wheel: settings.tool_wheel.clone(),
             document: Document::default(),
-            other_document: Document::default(),
+            parked: Default::default(),
             canvas: super::Canvas::Desktop,
             presentation: false,
             presentation_settings: settings.presentation,

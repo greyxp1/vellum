@@ -1,6 +1,8 @@
 mod geometry;
 mod gpu;
+mod image;
 pub(crate) use gpu::GpuContext;
+pub(crate) use image::Image;
 mod picker;
 mod text;
 
@@ -19,11 +21,14 @@ use vello_common::{TextureId, geometry::RectU16};
 
 // The picker owns texture 0 and color glyph bitmaps follow these.
 const ANNOTATION_CACHE_TEXTURE: TextureId = TextureId(1);
+const IMAGE_TEXTURE: TextureId = TextureId(2);
 
 pub(crate) struct Viewport {
     pub origin: [f32; 2],
     pub scale: [f64; 2],
     pub background: Option<crate::Rgba>,
+    /// The edited image, placed at the canvas origin, and its scale in logical pixels.
+    pub image: Option<(Image, [f64; 2])>,
     pub cursor_shadow: bool,
     pub interactive: bool,
     // Identifies the committed items so unchanged frames reuse their rendering.
@@ -70,7 +75,8 @@ pub(crate) struct WgpuState {
     picker: Option<PickerState>,
     annotation_cache: Option<(AnnotationKey, wgpu::TextureView)>,
     text: TextState,
-    // Textures the main scene samples: the picker target, annotation cache and color glyph bitmaps.
+    // Textures the main scene samples: the picker target, annotation cache, edited image and
+    // color glyph bitmaps.
     texture_bindings: vello_hybrid::TextureBindings,
 }
 
@@ -261,6 +267,7 @@ impl WgpuState {
             origin: viewport_origin,
             scale,
             background,
+            ref image,
             cursor_shadow,
             interactive,
             revision,
@@ -330,6 +337,7 @@ impl WgpuState {
             // that CPU storage while retaining the GPU device and pipelines.
             self.main_scene = vello_hybrid::Scene::new(size[0], size[1]);
         }
+        self.bind_image(image.as_ref().map(|(image, _)| image));
         let swapchain_view = output.texture.create_view(&Default::default());
         self.render_scene(size, &swapchain_view, |this, encoder, shadows| {
             let is_srgb = this.surface_config.format.is_srgb();
@@ -338,6 +346,17 @@ impl WgpuState {
                 let [width, height] = size.map(f64::from);
                 scene.set_paint(vello_color(color, is_srgb));
                 scene.fill_rect(&kurbo::Rect::new(0.0, 0.0, width, height));
+            }
+            if let Some((image, image_scale)) = image {
+                let pixel_scale = [0, 1].map(|axis| image_scale[axis] * scale[axis]);
+                let quality = if pixel_scale.iter().all(|scale| (scale - 1.0).abs() < 1e-6) {
+                    peniko::ImageQuality::Low
+                } else {
+                    peniko::ImageQuality::Medium
+                };
+                let transform =
+                    scene_transform * Affine::scale_non_uniform(image_scale[0], image_scale[1]);
+                draw_texture(scene, IMAGE_TEXTURE, quality, image.size(), transform);
             }
             // Cached ink already carries its shadows, so grouped previews draw their shadow
             // beneath it and only separate shadows above it.

@@ -195,9 +195,9 @@ impl TextSpec<'_> {
                     wgpu::util::TextureDataOrder::LayerMajor,
                     pixmap.data_as_u8_slice(),
                 );
-                // The picker and annotation cache own the textures before these.
+                // The picker, annotation cache and edited image own the textures before these.
                 text.next_texture += 1;
-                let id = TextureId(super::ANNOTATION_CACHE_TEXTURE.0 + text.next_texture);
+                let id = TextureId(super::IMAGE_TEXTURE.0 + text.next_texture);
                 target
                     .texture_bindings
                     .insert(id, texture.create_view(&Default::default()));

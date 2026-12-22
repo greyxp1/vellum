@@ -154,6 +154,7 @@ impl Command {
         };
         match self {
             Self::Use { tool } => format!("use={tool}"),
+            Self::Edit { image } => format!("edit={image}"),
             Self::Set { tool, setting } => {
                 let (property, value) = match setting {
                     ToolSetting::Size { value } => ("size", value.to_string()),
@@ -207,6 +208,12 @@ impl Command {
                 let tool = std::str::from_utf8(tool).map_err(|_| "invalid tool")?;
                 Ok(Self::Use {
                     tool: cli::tool_name(tool).map_err(|_| "invalid tool")?,
+                })
+            }
+            _ if let Some(image) = message.strip_prefix(b"edit=") => {
+                let image = std::str::from_utf8(image).map_err(|_| "invalid image path")?;
+                Ok(Self::Edit {
+                    image: image.into(),
                 })
             }
             _ if message.starts_with(b"set=") || message.starts_with(b"set@") => {

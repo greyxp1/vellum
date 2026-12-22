@@ -18,13 +18,24 @@ impl State {
         if self.fatal_error.is_some() || self.freeze.hides(output) {
             return;
         }
-        let presentation = self.presentation(output);
-        let Some(output_state) = self.wayland.outputs.get_mut(&output) else {
+        let Some(output_state) = self.wayland.outputs.get(&output) else {
             return;
         };
         if output_state.logical_size.contains(&0) {
             return;
         }
+        if self.selected_output == Some(output)
+            && let Some(image) = &mut self.image
+        {
+            image.scale = Some(image.scale_on(output_state));
+        }
+        let presentation = self.presentation(output);
+        let output_state = self.wayland.outputs.get_mut(&output).unwrap();
+        // Until the image selects an output, every output still shows the desktop canvas.
+        let origin = match &self.image {
+            Some(image) if presentation.image.is_some() => image.origin_on(output_state),
+            _ => output_state.origin,
+        };
         log::trace!("rendering output {output} ({:?})", output_state.name);
         let scale = output_state.render_scale();
         let Some(wgpu) = output_state.wgpu.as_mut() else {
@@ -36,7 +47,6 @@ impl State {
         let frame_pending = &mut output_state.frame_pending;
         let commit_pending = &mut output_state.commit_pending;
         let qhandle = &self.qhandle;
-        let origin = output_state.origin;
         let result = self
             .draw
             .render(output, origin, scale, presentation, wgpu, |snapshot| {

@@ -251,7 +251,7 @@ impl Editor {
             Primitive::Pen => {
                 self.interaction = Some(Interaction::Freehand(
                     effective_id,
-                    freehand::LiveStroke::new(point, effective_style, self.presentation),
+                    freehand::LiveStroke::new(point, effective_style, self.annotations_fade()),
                 ));
                 true
             }

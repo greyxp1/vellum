@@ -161,7 +161,7 @@ impl Freeze {
 
 impl State {
     pub(super) fn toggle_freeze(&mut self) {
-        if self.mode == super::Mode::Whiteboard {
+        if self.mode != super::Mode::Desktop {
             return;
         }
         if !self.freeze.capturing()

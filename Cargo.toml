@@ -40,6 +40,7 @@ wgpu = { version = "29.0.0", default-features = false, features = [
     "wgsl",
 ] }
 pollster = "0.4.0"
+png = "0.18.1"
 log = "0.4"
 env_logger = { version = "0.11", default-features = false }
 gbm = { version = "0.18.0", default-features = false }

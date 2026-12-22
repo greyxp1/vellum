@@ -53,7 +53,7 @@ impl Output {
         self.surface.destroy();
     }
 
-    fn buffer_size(&self) -> [u32; 2] {
+    pub(super) fn buffer_size(&self) -> [u32; 2] {
         let scale = self
             .preferred_scale
             .map_or(f64::from(self.integer_scale), |scale| {
@@ -248,11 +248,17 @@ impl State {
             .filter(|output| self.wayland.outputs.contains_key(output))
     }
 
-    pub(super) fn output_origin(&self, output: OutputId) -> Point {
-        self.wayland
-            .outputs
-            .get(&output)
-            .map_or_else(Point::default, |output| output.origin)
+    /// The canvas point at the output's top left corner.
+    pub(super) fn output_origin(&self, id: OutputId) -> Point {
+        let Some(output) = self.wayland.outputs.get(&id) else {
+            return Point::default();
+        };
+        match &self.image {
+            Some(image) if self.selected_output.is_none_or(|selected| selected == id) => {
+                image.origin_on(output)
+            }
+            _ => output.origin,
+        }
     }
 
     fn set_output_origin(&mut self, output: OutputId, origin: Point) {

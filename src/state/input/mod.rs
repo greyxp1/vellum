@@ -28,7 +28,7 @@ use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::Keybo
 use super::State;
 use crate::OutputId;
 use crate::cli::{Visibility, WhiteboardCommand};
-use crate::config::{BindingAction, DrawOn};
+use crate::config::BindingAction;
 use crate::draw::{self, Action, Cursor, DrawState, Modifiers, Point, ToolOverride};
 use crate::tool::Primitive;
 
@@ -153,8 +153,8 @@ impl CursorFocus {
 }
 
 impl State {
-    fn focus_output(&mut self, output: OutputId) {
-        let current = self.draw_on == DrawOn::Current;
+    pub(super) fn focus_output(&mut self, output: OutputId) {
+        let current = self.draws_on_one_output();
         if !self.is_active()
             || !self.wayland.outputs.contains_key(&output)
             || (current
@@ -206,16 +206,15 @@ impl State {
     pub(super) fn update_output_input(&mut self) {
         let mut empty_region = None;
         let active = self.is_active() && !self.freeze.defer_input;
-        let input_grab_active = self.pointer.input_grab_active() || self.tablet.input_grab_active();
+        let one_output = self.draws_on_one_output();
+        // Other outputs have no place on an image's canvas, so a gesture cannot continue there.
+        let input_grab_active = self.mode != super::Mode::Image
+            && (self.pointer.input_grab_active() || self.tablet.input_grab_active());
         for (&id, output) in &mut self.wayland.outputs {
             let accepts_input = active
-                && match self.draw_on {
-                    DrawOn::All => true,
-                    DrawOn::Current => {
-                        input_grab_active
-                            || self.selected_output.is_none_or(|selected| selected == id)
-                    }
-                };
+                && (!one_output
+                    || input_grab_active
+                    || self.selected_output.is_none_or(|selected| selected == id));
             let accepts_keyboard = accepts_input && self.keyboard_output == Some(id);
             if output.input_state == (accepts_input, accepts_keyboard) {
                 continue;
@@ -264,6 +263,12 @@ impl State {
         }
     }
 
+    /// Finishes the gesture in progress at its device's position.
+    pub(super) fn finish_gesture(&mut self) {
+        let position = self.tablet.gesture_position();
+        self.finish_interrupted_gesture(position.or(self.pointer.focus.position));
+    }
+
     pub(super) fn finish_interrupted_gesture(&mut self, position: Option<Point>) {
         self.flush_pen_motion();
         let modifiers = self.keyboard.modifiers();
@@ -303,7 +308,9 @@ impl State {
         }
         self.flush_pen_motion();
         self.pointer.released_pen_tip = None;
-        let clear_on_cancel = self.clear_on_cancel && matches!(action, Action::Shortcut(Cancel, _));
+        let clear_on_cancel = self.clear_on_cancel
+            && self.mode != super::Mode::Image
+            && matches!(action, Action::Shortcut(Cancel, _));
         let anchor = self.pointer.focus.position;
         let effect = self.draw.handle_action(action, anchor);
         if self.freeze.capturing() {

@@ -24,8 +24,8 @@ impl Editor {
     }
 
     pub(in crate::draw) fn next_fade(&self, now: Instant) -> Option<Instant> {
-        [&self.document, &self.other_document]
-            .into_iter()
+        std::iter::once(&self.document)
+            .chain(&self.parked)
             .flat_map(|document| &document.elements)
             .filter(|element| !self.protected_from_fading(element.id))
             .filter_map(|element| element.fade_started_at)
@@ -41,8 +41,8 @@ impl Editor {
     }
 
     pub(in crate::draw) fn expire_annotations(&mut self, now: Instant) {
-        let mut expired: Vec<_> = [&self.document, &self.other_document]
-            .into_iter()
+        let mut expired: Vec<_> = std::iter::once(&self.document)
+            .chain(&self.parked)
             .flat_map(|document| &document.elements)
             .filter(|element| self.annotation_remaining(element, now) <= 0.0)
             .map(|element| element.id)
@@ -51,7 +51,7 @@ impl Editor {
             return;
         }
         expired.sort_unstable();
-        for document in [&mut self.document, &mut self.other_document] {
+        for document in std::iter::once(&mut self.document).chain(&mut self.parked) {
             let previous_len = document.elements.len();
             document
                 .elements
@@ -300,7 +300,7 @@ impl Editor {
         geometry: Option<Geometry>,
     ) {
         let mut element = Element::new(self.next_id, preset, kind, style, geometry);
-        element.fade_started_at = self.presentation.then(Instant::now);
+        element.fade_started_at = self.annotations_fade().then(Instant::now);
         self.next_id += 1;
         let id = element.id;
         self.document.elements.push(element);

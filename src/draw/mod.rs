@@ -72,6 +72,7 @@ impl Cursor {
     }
 }
 
+const ERROR_DURATION: Duration = Duration::from_secs(5);
 const CARET_BLINK_INTERVAL: Duration = Duration::from_millis(530);
 // Keeps the outline while sweeping across gaps in looped strokes and hollow shapes.
 const HOVER_CLEAR_DELAY: Duration = Duration::from_millis(120);
@@ -80,12 +81,15 @@ const HOVER_CLEAR_DELAY: Duration = Duration::from_millis(120);
 pub(crate) enum Canvas {
     Desktop,
     Whiteboard,
+    Image,
 }
 
 pub(crate) struct Presentation {
     pub canvas: Option<Canvas>,
     pub interactive: bool,
     pub background: Option<crate::Rgba>,
+    /// The edited image and its scale in logical pixels.
+    pub image: Option<(crate::render::Image, [f64; 2])>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -212,7 +216,7 @@ impl DrawState {
         let user_input = !matches!(action, Action::ApplyTextInput(_));
         let mut effect = self.editor.handle_action(action);
         if let (Some(label), Some(at)) = (effect.feedback.take(), at) {
-            self.show_feedback(label, at);
+            self.show_feedback(label, at, self.feedback_duration);
             effect.changed = true;
         }
         effect.changed |= (user_input || effect.changed) && self.show_caret();
@@ -358,17 +362,22 @@ impl DrawState {
         };
         self.record(adjustment.changed);
         if let Some(text) = adjustment.feedback {
-            self.show_feedback(text, at);
+            self.show_feedback(text, at, self.feedback_duration);
             self.record_overlay(true);
         }
         adjustment.hit_stop
     }
 
-    fn show_feedback(&mut self, label: String, anchor: Point) {
+    pub(crate) fn show_error(&mut self, label: String, at: Point) {
+        self.show_feedback(label, at, ERROR_DURATION);
+        self.record_overlay(true);
+    }
+
+    fn show_feedback(&mut self, label: String, anchor: Point, duration: Duration) {
         self.feedback = Some(Feedback {
             text: crate::text::Text::new(label, self.editor.text_font(), 18.0),
             anchor,
-            until: Instant::now() + self.feedback_duration,
+            until: Instant::now() + duration,
         });
     }
 

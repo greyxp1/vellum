@@ -2098,6 +2098,7 @@ dependencies = [
  "parley",
  "peniko",
  "perfect_freehand",
+ "png",
  "pollster",
  "rustix",
  "serde",

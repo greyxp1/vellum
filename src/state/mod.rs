@@ -2,6 +2,7 @@
 
 mod clipboard;
 mod freeze;
+mod image;
 mod input;
 mod output;
 mod render;
@@ -18,17 +19,21 @@ use crate::render::GpuContext;
 use input::PendingPenMotion;
 use wayland::WaylandState;
 
+const IMAGE_BACKGROUND: crate::Rgba = [0.1, 0.1, 0.1, 1.0];
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
     Inactive,
     Desktop,
     Whiteboard,
+    Image,
 }
 
 impl Mode {
     fn canvas(self) -> Canvas {
         match self {
             Self::Whiteboard => Canvas::Whiteboard,
+            Self::Image => Canvas::Image,
             Self::Inactive | Self::Desktop => Canvas::Desktop,
         }
     }
@@ -56,6 +61,7 @@ pub(crate) struct State {
     clear_on_cancel: bool,
     remember_presentation: bool,
     freeze: freeze::Freeze,
+    image: Option<image::EditedImage>,
     pending_pen_motion: PendingPenMotion,
     render_requested: bool,
 
@@ -87,7 +93,7 @@ impl State {
         if self.draw_on != settings.draw_on {
             self.stop_freeze(false);
             self.draw_on = settings.draw_on;
-            self.selected_output = if self.draw_on == DrawOn::Current {
+            self.selected_output = if self.draws_on_one_output() {
                 self.input_output.or(self.keyboard_output)
             } else {
                 None
@@ -114,6 +120,10 @@ impl State {
         self.mode != Mode::Inactive
     }
 
+    fn draws_on_one_output(&self) -> bool {
+        self.draw_on == DrawOn::Current || self.mode == Mode::Image
+    }
+
     pub(crate) fn is_whiteboard(&self) -> bool {
         self.mode == Mode::Whiteboard
     }
@@ -130,6 +140,9 @@ impl State {
         if self.mode == mode {
             return;
         }
+        if self.mode == Mode::Image {
+            self.finish_gesture();
+        }
         let was_active = self.is_active();
         let preserve_picker =
             was_active && mode != Mode::Inactive && self.draw.editor().picker_active();
@@ -141,6 +154,9 @@ impl State {
         }
         self.draw.deactivate(preserve_picker);
         self.sync_text_input();
+        if !self.close_image() {
+            return;
+        }
         self.draw.switch_canvas(mode.canvas());
         self.mode = mode;
         if !was_active || !self.is_active() {
@@ -180,6 +196,7 @@ impl State {
 
     pub(crate) fn whiteboard(&mut self, command: WhiteboardCommand) {
         match command {
+            WhiteboardCommand::Visibility(_) if self.mode == Mode::Image => {}
             WhiteboardCommand::Visibility(visibility) => {
                 if visibility.apply(self.is_whiteboard()) {
                     self.set_mode(Mode::Whiteboard);
@@ -198,7 +215,7 @@ impl State {
                 let color = crate::color_to_srgb(color);
                 if self.whiteboard_color != color {
                     self.whiteboard_color = color;
-                    if self.mode == Mode::Whiteboard {
+                    if self.is_whiteboard() {
                         self.damage_presentation();
                     }
                 }
@@ -207,6 +224,9 @@ impl State {
     }
 
     pub(crate) fn set_presentation(&mut self, visibility: Visibility) {
+        if self.mode == Mode::Image {
+            return;
+        }
         let enabled = visibility.apply(self.draw.editor().presentation);
         if enabled && !self.is_active() {
             self.set_mode(Mode::Desktop);
@@ -237,19 +257,28 @@ impl State {
     }
 
     fn presentation(&self, output: OutputId) -> Presentation {
-        let selected = self.draw_on == DrawOn::All || self.selected_output == Some(output);
-        let board = self.mode == Mode::Whiteboard && selected;
+        let selected = !self.draws_on_one_output() || self.selected_output == Some(output);
+        let board = matches!(self.mode, Mode::Whiteboard | Mode::Image) && selected;
         let desktop_drawing = self.mode == Mode::Desktop;
         Presentation {
             canvas: if board {
-                Some(Canvas::Whiteboard)
+                Some(self.mode.canvas())
             } else if desktop_drawing || self.annotations_visible {
                 Some(Canvas::Desktop)
             } else {
                 None
             },
             interactive: self.is_active() && selected,
-            background: board.then_some(self.whiteboard_color),
+            background: board.then_some(if self.mode == Mode::Image {
+                IMAGE_BACKGROUND
+            } else {
+                self.whiteboard_color
+            }),
+            image: self
+                .image
+                .as_ref()
+                .filter(|_| board)
+                .and_then(|image| Some((image.texture.clone(), image.scale?))),
         }
     }
 
@@ -295,6 +324,7 @@ impl State {
             self.draw.next_wakeup(),
             self.keyboard.next_wakeup(),
             self.freeze.next_wakeup(),
+            self.image_fallback().map(|(deadline, _)| deadline),
             self.wayland
                 .outputs
                 .iter()
@@ -309,6 +339,11 @@ impl State {
 
     pub(crate) fn handle_timeouts(&mut self, now: std::time::Instant) {
         self.handle_freeze(now);
+        if let Some((deadline, output)) = self.image_fallback()
+            && now >= deadline
+        {
+            self.focus_output(output);
+        }
         if let Some(action) = self.keyboard.repeat_action(
             now,
             self.draw

@@ -215,7 +215,7 @@ impl Editor {
             &tools,
             &self.palette,
             viewport,
-            self.presentation,
+            self.annotations_fade(),
         )
     }
 

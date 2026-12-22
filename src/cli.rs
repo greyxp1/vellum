@@ -81,6 +81,14 @@ pub(crate) enum Command {
         #[arg(long)]
         deactivate: bool,
     },
+    /// Annotate a PNG image
+    ///
+    /// Leaving drawing mode saves a copy with an -edited suffix beside the original. Nothing is
+    /// saved without annotations, so clear them to discard the edit.
+    Edit {
+        #[arg(value_parser = absolute_path, value_hint = clap::ValueHint::FilePath)]
+        image: String,
+    },
     /// Manage the whiteboard
     #[command(subcommand, mut_subcommands(visibility_help([
         "Enter whiteboard mode",
@@ -116,6 +124,15 @@ fn visibility_help(
         "toggle" => command.about(toggle),
         _ => command,
     }
+}
+
+// The overlay resolves paths from its own working directory.
+fn absolute_path(value: &str) -> Result<String, String> {
+    std::path::absolute(value)
+        .map_err(|error| error.to_string())?
+        .into_os_string()
+        .into_string()
+        .map_err(|_| "the path must be valid UTF-8".into())
 }
 
 const TOOL_HELP: &str = "Tool name, such as pen or a name from [tools.<name>]";

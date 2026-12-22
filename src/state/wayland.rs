@@ -105,6 +105,7 @@ impl State {
             clear_on_cancel: settings.clear_on_cancel,
             remember_presentation: settings.presentation.remember,
             freeze: freeze::Freeze::new(settings.freeze_on_activate),
+            image: None,
             pending_pen_motion: PendingPenMotion::default(),
             render_requested: false,
             wayland: WaylandState {
