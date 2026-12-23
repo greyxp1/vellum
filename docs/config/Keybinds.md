@@ -8,6 +8,9 @@
 | `undo` | <kbd>Ctrl</kbd>+<kbd>z</kbd>, <kbd>MouseBack</kbd> |
 | `redo` | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>z</kbd>, <kbd>Ctrl</kbd>+<kbd>y</kbd>, <kbd>MouseForward</kbd> |
 | `select_all` | <kbd>Ctrl</kbd>+<kbd>a</kbd> |
+| `copy` (between any canvases) | <kbd>Ctrl</kbd>+<kbd>c</kbd> |
+| `cut` | <kbd>Ctrl</kbd>+<kbd>x</kbd> |
+| `paste` (at the pointer) | <kbd>Ctrl</kbd>+<kbd>v</kbd> |
 | `delete` | <kbd>Delete</kbd>, <kbd>BackSpace</kbd> |
 | `cancel` (cancel, deselect, or exit drawing mode) | <kbd>Escape</kbd> |
 | `toggle_fill` (shape fill or text background) | <kbd>f</kbd> |

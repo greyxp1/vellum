@@ -345,7 +345,7 @@ pub(in crate::draw) fn text_overhang(style: Style, [x, y]: [f32; 2]) -> f32 {
     style.size * x.abs().max(y.abs())
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Element {
     pub id: ElementId,
     /// Stacking position, unique like `id`. Reordering only exchanges orders between elements.

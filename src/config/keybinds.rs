@@ -276,6 +276,9 @@ impl Keybinds {
                 (Delete, &["Delete", "BackSpace"]),
                 (Clear, &["Ctrl+Delete"]),
                 (SelectAll, &["Ctrl+a"]),
+                (Copy, &["Ctrl+c"]),
+                (Cut, &["Ctrl+x"]),
+                (Paste, &["Ctrl+v"]),
                 (Undo, &["Ctrl+z", "MouseBack"]),
                 (Redo, &["Ctrl+Shift+z", "Ctrl+y", "MouseForward"]),
                 (ToggleFill, &["f"]),
@@ -298,11 +301,11 @@ impl Keybinds {
         let mut bindings: Vec<ResolvedKeybind> = Vec::new();
         for (action, keys) in configured {
             let text_action = action.motions().is_some()
-                || matches!(
-                    action,
-                    CommitText | Newline | Backspace | BackspaceWord | Copy | Cut | Paste
-                );
-            let shared_action = matches!(action, Cancel | Delete | SelectAll | Undo | Redo);
+                || matches!(action, CommitText | Newline | Backspace | BackspaceWord);
+            let shared_action = matches!(
+                action,
+                Cancel | Delete | SelectAll | Undo | Redo | Copy | Cut | Paste
+            );
             if !shared_action && text_action != text {
                 return Err(format!(
                     "{table}: {action:?} belongs in {}",

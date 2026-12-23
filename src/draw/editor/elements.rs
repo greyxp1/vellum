@@ -299,14 +299,64 @@ impl Editor {
         style: Style,
         geometry: Option<Geometry>,
     ) {
+        let id = self.add_element(preset, kind, style, geometry);
+        self.document
+            .history
+            .record(HistoryEntry::Insert(vec![id]), false);
+    }
+
+    /// Adds an annotation on top without recording it in the history.
+    fn add_element(
+        &mut self,
+        preset: std::sync::Arc<str>,
+        kind: ElementKind,
+        style: Style,
+        geometry: Option<Geometry>,
+    ) -> ElementId {
         let mut element = Element::new(self.next_id, preset, kind, style, geometry);
         element.fade_started_at = self.annotations_fade().then(Instant::now);
         self.next_id += 1;
         let id = element.id;
         self.document.elements.push(element);
+        id
+    }
+
+    /// Copies the selected annotations, keeping the previous copy when nothing is selected.
+    pub(super) fn copy_selection(&mut self) {
+        if self.selected.is_empty() {
+            return;
+        }
+        self.copied = self.document.elements_in(&self.selected).cloned().collect();
+    }
+
+    /// Pastes the copied annotations centered on `at` and selects them.
+    pub(super) fn paste(&mut self, at: Point) -> bool {
+        let Some(bounds) = self
+            .copied
+            .iter()
+            .map(|copied| copied.bounds)
+            .reduce(Bounds::union)
+        else {
+            return false;
+        };
+        self.cancel_interaction();
+        self.switch_tool_id(self.builtin(crate::tool::Primitive::Select));
+        // Whole pixels keep straight edges sharp.
+        let offset = at - bounds.min.midpoint(bounds.max);
+        let offset = Point::new(offset.x.round(), offset.y.round());
+        let copied = std::mem::take(&mut self.copied);
+        self.selected = copied
+            .iter()
+            .map(|copied| {
+                let kind = copied.kind.translated(offset);
+                self.add_element(copied.preset.clone(), kind, copied.style, None)
+            })
+            .collect();
+        self.copied = copied;
         self.document
             .history
-            .record(HistoryEntry::Insert(vec![id]), false);
+            .record(HistoryEntry::Insert(self.selected.clone()), false);
+        true
     }
 
     pub(super) fn erase_between(&mut self, start: Point, end: Point, size: f32) -> bool {

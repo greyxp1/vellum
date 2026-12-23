@@ -276,6 +276,17 @@ impl State {
         self.pending_pen_motion.reset(None);
     }
 
+    /// Selects the output with input and returns its center once it is configured.
+    fn focus_output_center(&mut self) -> Option<Point> {
+        let id = self.input_output.or(self.keyboard_output)?;
+        let [width, height] = self.wayland.outputs.get(&id)?.logical_size;
+        if width == 0 || height == 0 {
+            return None;
+        }
+        self.focus_output(id);
+        Some(self.output_origin(id) + Point::new(width as f32, height as f32) * 0.5)
+    }
+
     /// Applies state-level toggles, returning whether the binding was one.
     fn toggle_binding(&mut self, binding: BindingAction) -> bool {
         match binding {
@@ -291,16 +302,18 @@ impl State {
 
     pub(super) fn apply_action(&mut self, action: Action) {
         use BindingAction::*;
-        if self.freeze.capturing() && !matches!(action, Action::Shortcut(Cancel | Clear, _)) {
+        let capturing = self.freeze.capturing();
+        if capturing && !matches!(action, Action::Shortcut(Cancel | Clear, _)) {
             return;
         }
+        let editing_text = self.draw.editor().is_editing_text();
         match action {
-            Action::Shortcut(Copy, _) => {
+            Action::Shortcut(Copy, _) if editing_text => {
                 self.copy_text();
                 return;
             }
-            Action::Shortcut(Cut, _) if !self.copy_text() => return,
-            Action::Shortcut(Paste, _) => {
+            Action::Shortcut(Cut, _) if editing_text && !self.copy_text() => return,
+            Action::Shortcut(Paste, _) if editing_text => {
                 self.paste_text();
                 return;
             }
@@ -311,9 +324,13 @@ impl State {
         let clear_on_cancel = self.clear_on_cancel
             && self.mode != super::Mode::Image
             && matches!(action, Action::Shortcut(Cancel, _));
-        let anchor = self.pointer.focus.position;
+        let mut anchor = self.pointer.focus.position;
+        // Compositors report no pointer while it is hidden.
+        if anchor.is_none() && matches!(action, Action::Shortcut(Paste, _)) {
+            anchor = self.focus_output_center();
+        }
         let effect = self.draw.handle_action(action, anchor);
-        if self.freeze.capturing() {
+        if capturing {
             self.stop_freeze(false);
         }
         self.render_requested |= effect.changed;

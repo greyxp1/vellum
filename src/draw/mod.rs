@@ -214,7 +214,7 @@ impl DrawState {
 
     pub(crate) fn handle_action(&mut self, action: Action, at: Option<Point>) -> EditorEffect {
         let user_input = !matches!(action, Action::ApplyTextInput(_));
-        let mut effect = self.editor.handle_action(action);
+        let mut effect = self.editor.handle_action(action, at);
         if let (Some(label), Some(at)) = (effect.feedback.take(), at) {
             self.show_feedback(label, at, self.feedback_duration);
             effect.changed = true;

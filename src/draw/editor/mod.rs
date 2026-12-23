@@ -106,6 +106,7 @@ pub(crate) struct Editor {
     pub(crate) presentation: bool,
     pub(in crate::draw) presentation_settings: crate::config::PresentationSettings,
     selected: Vec<ElementId>,
+    copied: Vec<Element>,
     interaction: Option<Interaction>,
     next_id: ElementId,
     next_text_session: u64,
@@ -169,6 +170,7 @@ impl Editor {
             presentation: false,
             presentation_settings: settings.presentation,
             selected: Vec::new(),
+            copied: Vec::new(),
             interaction: None,
             next_id: 1,
             next_text_session: 1,
@@ -319,7 +321,11 @@ impl Editor {
         self.picker.is_some()
     }
 
-    pub(in crate::draw) fn handle_action(&mut self, action: Action) -> EditorEffect {
+    pub(in crate::draw) fn handle_action(
+        &mut self,
+        action: Action,
+        at: Option<Point>,
+    ) -> EditorEffect {
         use BindingAction::*;
         let mut effect = EditorEffect::default();
         if let Action::ApplyTextInput(batch) = action {
@@ -344,6 +350,12 @@ impl Editor {
                 Undo => effect.changed = self.step_history(false),
                 Redo => effect.changed = self.step_history(true),
                 SelectAll => effect.changed = self.select_all(),
+                Copy => self.copy_selection(),
+                Cut => {
+                    self.copy_selection();
+                    effect.changed = self.delete_selection();
+                }
+                Paste => effect.changed = at.is_some_and(|at| self.paste(at)),
                 ToggleEraser => effect.changed = self.toggle_eraser(),
                 ToggleFill | CycleShadow => {
                     let adjustment = if binding == ToggleFill {
@@ -369,7 +381,7 @@ impl Editor {
                 SendBackward => effect.changed = self.reorder(false, false),
                 BringToFront => effect.changed = self.reorder(true, true),
                 SendToBack => effect.changed = self.reorder(false, true),
-                // Text commands need an active edit, and the caller owns the clipboard.
+                // Text commands need an active edit.
                 _ => {}
             }
         }
