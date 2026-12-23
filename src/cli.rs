@@ -81,9 +81,9 @@ pub(crate) enum Command {
         #[arg(long)]
         deactivate: bool,
     },
-    /// Annotate a PNG image
+    /// Annotate a PNG, JPEG or WebP image
     ///
-    /// Leaving drawing mode saves a copy with an -edited suffix beside the original. Nothing is
+    /// Leaving drawing mode saves a PNG copy with an -edited suffix beside the original. Nothing is
     /// saved without annotations, so clear them to discard the edit.
     Edit {
         /// Image path, or - to read from stdin and write to stdout

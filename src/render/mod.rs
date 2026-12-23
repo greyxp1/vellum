@@ -143,23 +143,7 @@ impl WgpuState {
         log::debug!("surface configuration: {surface_config:?}");
         surface.configure(&device, &surface_config);
 
-        let target_config = vello_hybrid::RenderTargetConfig {
-            format,
-            width: 1,
-            height: 1,
-        };
-        let mut main_settings = vello_hybrid::RenderSettings::default();
-        // The glyph cache is the main scene's only atlas user; 1024px avoids a 64 MiB first-use allocation.
-        main_settings.memory_settings.image_atlas_config.atlas_size = (1024, 1024);
-        // A grouped shadow can span the entire output, including after a resize.
-        let texture_limit = device
-            .limits()
-            .max_texture_dimension_2d
-            .min(u16::MAX.into()) as u16;
-        main_settings.memory_settings.layers_config.max_texture_size =
-            vello_hybrid::SizeU16::new(texture_limit);
-        let (main_renderer, main_resources) =
-            vello_hybrid::Renderer::new_with(&device, &target_config, main_settings);
+        let (main_renderer, main_resources) = create_renderer(&device, format);
 
         Ok(Self {
             surface,
@@ -647,6 +631,28 @@ fn shadow_filter(radius: f32, only: bool) -> vello_common::filter_effects::Filte
             edge_mode: EdgeMode::None,
         }
     })
+}
+
+fn create_renderer(
+    device: &wgpu::Device,
+    format: wgpu::TextureFormat,
+) -> (vello_hybrid::Renderer, vello_hybrid::Resources) {
+    let target_config = vello_hybrid::RenderTargetConfig {
+        format,
+        width: 1,
+        height: 1,
+    };
+    let mut main_settings = vello_hybrid::RenderSettings::default();
+    // The glyph cache is the main scene's only atlas user; 1024px avoids a 64 MiB first-use allocation.
+    main_settings.memory_settings.image_atlas_config.atlas_size = (1024, 1024);
+    // A grouped shadow can span the entire output, including after a resize.
+    let texture_limit = device
+        .limits()
+        .max_texture_dimension_2d
+        .min(u16::MAX.into()) as u16;
+    main_settings.memory_settings.layers_config.max_texture_size =
+        vello_hybrid::SizeU16::new(texture_limit);
+    vello_hybrid::Renderer::new_with(device, &target_config, main_settings)
 }
 
 fn checked_target_size(

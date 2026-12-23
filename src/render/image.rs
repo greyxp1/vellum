@@ -1,15 +1,16 @@
 //! Loading an edited image and rendering it with its annotations.
 
 use std::fs::File;
-use std::io::Read;
+use std::io::BufReader;
 
+use image::codecs::png::PngEncoder;
+use image::{DynamicImage, ImageDecoder, ImageReader, RgbaImage};
 use kurbo::Affine;
-use vello_hybrid::Pixmap;
 use wgpu::util::DeviceExt;
 
 use super::{
-    GpuContext, IMAGE_TEXTURE, SceneItem, Shadow, WgpuState, checked_target_size, draw_texture,
-    texture_descriptor,
+    GpuContext, IMAGE_TEXTURE, SceneItem, Shadow, WgpuState, checked_target_size, create_renderer,
+    draw_texture, texture_descriptor,
 };
 
 const BYTES_PER_PIXEL: u32 = 4;
@@ -34,27 +35,40 @@ impl GpuContext {
         {
             return Err("not a regular file".into());
         }
-        let mut data = Vec::new();
-        file.read_to_end(&mut data)
-            .map_err(|error| error.to_string())?;
-        // The header holds the size, so oversized images fail before they are decoded.
-        let dimension = |at: usize| {
-            let bytes = data.get(at..at + 4)?;
-            Some(u32::from_be_bytes(bytes.try_into().unwrap()))
-        };
-        let (true, Some(width), Some(height)) = (
-            data.starts_with(b"\x89PNG\r\n\x1a\n"),
-            dimension(16),
-            dimension(20),
-        ) else {
-            return Err("not a PNG image".into());
-        };
+        let error = |error| format!("could not decode the image: {error}");
+        let mut decoder = ImageReader::new(BufReader::new(file))
+            .with_guessed_format()
+            .map_err(|error| error.to_string())?
+            .into_decoder()
+            .map_err(error)?;
+        let orientation = decoder.orientation().map_err(error)?;
+        let (mut width, mut height) = decoder.dimensions();
+        // EXIF orientations from 5 up swap the axes.
+        if orientation.to_exif() >= 5 {
+            std::mem::swap(&mut width, &mut height);
+        }
+        // Oversized images fail before they are decoded.
         let size = checked_target_size(&self.device, [width, height], "image")?;
         if readback_size(size) > self.device.limits().max_buffer_size {
             return Err(format!("{width}x{height} is too large to save"));
         }
-        let pixmap = Pixmap::from_png(std::io::Cursor::new(data))
-            .map_err(|error| format!("could not decode the image: {error}"))?;
+        let mut image = DynamicImage::from_decoder(decoder).map_err(error)?;
+        image.apply_orientation(orientation);
+        let has_alpha = image.color().has_alpha();
+        let mut pixels = image.into_rgba8();
+        if has_alpha {
+            for pixel in pixels.pixels_mut() {
+                let [red, green, blue, alpha] = pixel.0;
+                let premultiply =
+                    |channel| ((u16::from(channel) * u16::from(alpha) + 127) / 255) as u8;
+                pixel.0 = [
+                    premultiply(red),
+                    premultiply(green),
+                    premultiply(blue),
+                    alpha,
+                ];
+            }
+        }
         let format = wgpu::TextureFormat::Rgba8Unorm;
         let texture = self.device.create_texture_with_data(
             &self.queue,
@@ -68,7 +82,7 @@ impl GpuContext {
                 )
             },
             wgpu::util::TextureDataOrder::LayerMajor,
-            pixmap.data_as_u8_slice(),
+            &pixels,
         );
         Ok(Image(texture))
     }
@@ -122,6 +136,13 @@ impl WgpuState {
             this.append_annotations(items, &[], Shadow::None, transform, shadows);
             Ok(())
         })?;
+        // The renderer never shrinks the textures it needed for the export.
+        if [0, 1]
+            .iter()
+            .any(|&axis| u32::from(size[axis]) > self.output_size[axis])
+        {
+            (self.main_renderer, self.main_resources) = create_renderer(&self.device, format);
+        }
 
         let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("image export"),
@@ -155,40 +176,30 @@ impl WgpuState {
             .map_err(|error| error.to_string())?
             .map_err(|error| error.to_string())?;
 
-        let mut pixmap = Pixmap::new(size[0], size[1]);
         let row = usize::from(size[0]) * BYTES_PER_PIXEL as usize;
-        let mapped = buffer.get_mapped_range(..);
-        for (pixels, source) in pixmap
-            .data_as_u8_slice_mut()
-            .chunks_exact_mut(row)
-            .zip(mapped.chunks_exact(padded_row(size[0]) as usize))
+        let mut pixels = Vec::with_capacity(row * usize::from(size[1]));
+        for source in buffer
+            .get_mapped_range(..)
+            .chunks_exact(padded_row(size[0]) as usize)
         {
-            pixels.copy_from_slice(&source[..row]);
-        }
-        if swap_channels {
-            for pixel in pixmap.data_mut() {
-                std::mem::swap(&mut pixel.r, &mut pixel.b);
+            for &[mut red, green, mut blue, alpha] in source[..row].as_chunks().0 {
+                if swap_channels {
+                    std::mem::swap(&mut red, &mut blue);
+                }
+                let scale = 255.0 / f32::from(alpha.max(1));
+                pixels.extend(
+                    [red, green, blue].map(|channel| (f32::from(channel) * scale + 0.5) as u8),
+                );
+                pixels.push(alpha);
             }
         }
-        encode(pixmap).map_err(|error| error.to_string())
+        let mut png = Vec::new();
+        RgbaImage::from_vec(size[0].into(), size[1].into(), pixels)
+            .unwrap()
+            .write_with_encoder(PngEncoder::new(&mut png))
+            .map_err(|error| error.to_string())?;
+        Ok(png)
     }
-}
-
-// Pixmap's own encoder can take seconds on photos, blocking the overlay.
-fn encode(pixmap: Pixmap) -> Result<Vec<u8>, png::EncodingError> {
-    let mut data = Vec::new();
-    let mut encoder = png::Encoder::new(&mut data, pixmap.width().into(), pixmap.height().into());
-    encoder.set_color(png::ColorType::Rgba);
-    encoder.set_compression(png::Compression::Fast);
-    let mut writer = encoder.write_header()?;
-    let pixels = pixmap.take_unpremultiplied();
-    let bytes: Vec<_> = pixels
-        .iter()
-        .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
-        .collect();
-    writer.write_image_data(&bytes)?;
-    writer.finish()?;
-    Ok(data)
 }
 
 fn padded_row(width: u16) -> u32 {
