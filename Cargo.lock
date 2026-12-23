@@ -2150,6 +2150,7 @@ dependencies = [
  "image",
  "kurbo",
  "log",
+ "moxcms",
  "parley",
  "peniko",
  "perfect_freehand",

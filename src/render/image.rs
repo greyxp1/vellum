@@ -6,6 +6,7 @@ use std::io::BufReader;
 use image::codecs::png::PngEncoder;
 use image::{DynamicImage, ImageDecoder, ImageReader, RgbaImage};
 use kurbo::Affine;
+use moxcms::{CmsError, ColorProfile, DataColorSpace, Layout, TransformOptions};
 use wgpu::util::DeviceExt;
 
 use super::{
@@ -42,6 +43,7 @@ impl GpuContext {
             .into_decoder()
             .map_err(error)?;
         let orientation = decoder.orientation().map_err(error)?;
+        let profile = decoder.icc_profile().map_err(error)?;
         let (mut width, mut height) = decoder.dimensions();
         // EXIF orientations from 5 up swap the axes.
         if orientation.to_exif() >= 5 {
@@ -56,6 +58,9 @@ impl GpuContext {
         image.apply_orientation(orientation);
         let has_alpha = image.color().has_alpha();
         let mut pixels = image.into_rgba8();
+        if let Some(profile) = profile {
+            apply_profile(&mut pixels, &profile);
+        }
         if has_alpha {
             for pixel in pixels.pixels_mut() {
                 let [red, green, blue, alpha] = pixel.0;
@@ -199,6 +204,33 @@ impl WgpuState {
             .write_with_encoder(PngEncoder::new(&mut png))
             .map_err(|error| error.to_string())?;
         Ok(png)
+    }
+}
+
+/// Converts pixels to sRGB, leaving them alone when the profile is unusable.
+fn apply_profile(pixels: &mut RgbaImage, profile: &[u8]) {
+    let transform = ColorProfile::new_from_slice(profile).and_then(|profile| {
+        // The decoder already converted CMYK and gray pixels, so their profiles no longer apply.
+        if profile.color_space != DataColorSpace::Rgb {
+            return Err(CmsError::UnsupportedProfileConnection);
+        }
+        profile.create_transform_8bit(
+            Layout::Rgba,
+            &ColorProfile::new_srgb(),
+            Layout::Rgba,
+            TransformOptions::default(),
+        )
+    });
+    let row = pixels.width() as usize * BYTES_PER_PIXEL as usize;
+    let mut source = vec![0; row];
+    let result = transform.and_then(|transform| {
+        pixels.chunks_exact_mut(row).try_for_each(|pixels| {
+            source.copy_from_slice(pixels);
+            transform.transform(&source, pixels)
+        })
+    });
+    if let Err(error) = result {
+        log::warn!("ignored the image's color profile: {error}");
     }
 }
 
