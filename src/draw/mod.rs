@@ -16,8 +16,8 @@ use std::collections::BTreeMap;
 use std::f32::consts::PI;
 use std::time::{Duration, Instant};
 
-use crate::OutputId;
 use crate::config::Property;
+use crate::{OutputId, WorkspaceId};
 
 pub(crate) use self::editor::Action;
 pub(crate) use self::editor::Editor;
@@ -156,6 +156,25 @@ impl DrawState {
     pub(crate) fn switch_canvas(&mut self, canvas: Canvas) {
         self.editor.switch_canvas(canvas);
         self.record(true);
+    }
+
+    pub(crate) fn update_workspaces(
+        &mut self,
+        moved: &[(WorkspaceId, Point)],
+        existing: &[WorkspaceId],
+        active: &[WorkspaceId],
+    ) {
+        self.editor.update_workspaces(moved, existing, active);
+        self.record(true);
+    }
+
+    pub(crate) fn set_per_workspace(&mut self, enabled: bool) {
+        self.editor.per_workspace = enabled;
+    }
+
+    pub(crate) fn set_workspace(&mut self, workspace: Option<WorkspaceId>) -> bool {
+        let changed = self.editor.set_workspace(workspace);
+        self.record(changed)
     }
 
     pub(crate) fn set_presentation(&mut self, enabled: bool) {

@@ -1,7 +1,8 @@
 use std::time::{Duration, Instant};
 
-use super::{Editor, HistoryEntry, Interaction};
-use crate::draw::history::apply as apply_history;
+use super::properties::Adjustment;
+use super::{Change, Editor, Interaction};
+use crate::draw::Canvas;
 use crate::draw::scene::{Bounds, Element, ElementId, ElementKind, Point, Style};
 use crate::draw::text_edit::TextEdit;
 use crate::render::Geometry;
@@ -57,7 +58,7 @@ impl Editor {
                 .elements
                 .retain(|element| expired.binary_search(&element.id).is_err());
             if document.elements.len() != previous_len {
-                document.history.forget(&expired);
+                document.history.take(&expired);
                 if document.elements.is_empty() {
                     document.elements = Vec::new();
                 }
@@ -213,12 +214,12 @@ impl Editor {
         let shape = |index: usize, remaining| {
             elements[index].overlap_geometry(remaining, self.presentation_settings)
         };
-        let overlaps = |target: usize, others: std::ops::Range<usize>| {
+        let overlaps = |target: usize, others: &[usize]| {
             let Some((bounds, remaining)) = visible[target] else {
                 return false;
             };
             let target_shape = std::cell::OnceCell::new();
-            others.into_iter().any(|index| {
+            others.iter().any(|&index| {
                 selected[index]
                     && visible[index].is_some_and(|(other, other_remaining)| {
                         other.intersects(bounds)
@@ -228,45 +229,41 @@ impl Editor {
                     })
             })
         };
-        let len = elements.len();
-        // Selected annotations on the near side of the target move just past it.
+        // Indices in the direction of movement.
+        let mut span: Vec<_> = (0..elements.len()).collect();
+        if !forward {
+            span.reverse();
+        }
+        // Selected annotations before the target move just past it.
         let target = if all {
-            Some(if forward { len - 1 } else { 0 })
-        } else if forward {
-            (0..len).find(|&index| !selected[index] && overlaps(index, 0..index))
+            Some(span.len() - 1)
         } else {
-            (0..len)
-                .rev()
-                .find(|&index| !selected[index] && overlaps(index, index + 1..len))
+            (0..span.len()).find(|&at| !selected[span[at]] && overlaps(span[at], &span[..at]))
         };
         let Some(target) = target else {
             return false;
         };
-        let (near, far) = if forward {
-            (0..target + 1, target + 1..len)
-        } else {
-            (target..len, 0..target)
-        };
-        let moved = near.clone().filter(|&index| selected[index]);
-        let stayed = near.filter(|&index| !selected[index]);
-        let indices: Vec<_> = if forward {
-            stayed.chain(moved).chain(far).collect()
-        } else {
-            far.chain(moved).chain(stayed).collect()
-        };
-        // Elements exchange the orders of the slots they move into.
-        let reordered: Vec<_> = indices
-            .into_iter()
-            .zip(elements.iter().map(|element| element.order))
-            .filter(|&(index, order)| elements[index].order != order)
-            .map(|(index, order)| (elements[index].id, order))
-            .collect();
-        if reordered.is_empty() {
+        let (near, far) = span.split_at(target + 1);
+        if near.iter().is_sorted_by_key(|&index| selected[index]) {
             return false;
         }
-        let document = &mut self.document;
-        let previous = apply_history(HistoryEntry::Reorder(reordered), &mut document.elements);
-        document.history.record(previous, false);
+        let moved = near.iter().filter(|&&index| selected[index]);
+        // Orders beyond all others stay unique when only the part on visible workspaces is undone.
+        let changes = moved.chain(far).map(|&index| {
+            let next = if forward {
+                self.next_id += 1;
+                self.next_id as i64 - 1
+            } else {
+                self.lowest_order -= 1;
+                self.lowest_order
+            };
+            let element = &mut self.document.elements[index];
+            Change::Reorder(element.id, std::mem::replace(&mut element.order, next))
+        });
+        self.document.history.record(changes, false);
+        self.document
+            .elements
+            .sort_unstable_by_key(|element| element.order);
         true
     }
 
@@ -288,7 +285,7 @@ impl Editor {
         self.selected.retain(|id| ids.binary_search(id).is_err());
         self.document
             .history
-            .record(HistoryEntry::Remove(removed), merge);
+            .record(removed.into_iter().map(Change::Remove), merge);
         true
     }
 
@@ -300,9 +297,7 @@ impl Editor {
         geometry: Option<Geometry>,
     ) {
         let id = self.add_element(preset, kind, style, geometry);
-        self.document
-            .history
-            .record(HistoryEntry::Insert(vec![id]), false);
+        self.document.history.record([Change::Insert(id)], false);
     }
 
     /// Adds an annotation on top without recording it in the history.
@@ -315,10 +310,44 @@ impl Editor {
     ) -> ElementId {
         let mut element = Element::new(self.next_id, preset, kind, style, geometry);
         element.fade_started_at = self.annotations_fade().then(Instant::now);
+        element.workspace = self.workspace.filter(|_| self.per_workspace);
         self.next_id += 1;
         let id = element.id;
         self.document.elements.push(element);
         id
+    }
+
+    /// Switches the selected annotations, or new ones without a selection, between all workspaces
+    /// and the current one.
+    pub(super) fn toggle_global(&mut self) -> Adjustment {
+        if self.canvas != Canvas::Desktop {
+            return Adjustment::default();
+        }
+        let local = if self.selected.is_empty() {
+            self.per_workspace = !self.per_workspace;
+            self.per_workspace
+        } else {
+            self.document
+                .elements_in(&self.selected)
+                .all(|element| element.workspace.is_none())
+        };
+        let workspace = self.workspace.filter(|_| local);
+        for element in &mut self.document.elements {
+            if self.selected.contains(&element.id) {
+                element.workspace = workspace;
+            }
+        }
+        let scope = match (workspace, self.selected.is_empty()) {
+            (None, true) => "New: all workspaces",
+            (Some(_), true) => "New: this workspace",
+            (None, false) => "All workspaces",
+            (Some(_), false) => "This workspace",
+        };
+        Adjustment {
+            changed: true,
+            feedback: Some(scope.into()),
+            ..Default::default()
+        }
     }
 
     /// Copies the selected annotations, keeping the previous copy when nothing is selected.
@@ -355,7 +384,7 @@ impl Editor {
         self.copied = copied;
         self.document
             .history
-            .record(HistoryEntry::Insert(self.selected.clone()), false);
+            .record(self.selected.iter().copied().map(Change::Insert), false);
         true
     }
 

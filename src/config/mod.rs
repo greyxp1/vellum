@@ -49,6 +49,7 @@ struct FileConfig {
     clear_on_cancel: bool,
     freeze_on_activate: bool,
     annotations_visible: Option<bool>,
+    per_workspace_annotations: bool,
     whiteboard: WhiteboardConfig,
     default_fill_shapes: bool,
     annotation_shadow: Shadow,
@@ -347,6 +348,7 @@ pub(super) struct Settings {
     pub(super) clear_on_cancel: bool,
     pub(super) freeze_on_activate: bool,
     pub(super) annotations_visible: bool,
+    pub(super) per_workspace_annotations: bool,
     pub(super) whiteboard_color: Rgba,
 }
 
@@ -612,6 +614,7 @@ impl Settings {
             clear_on_cancel: file.clear_on_cancel,
             freeze_on_activate: file.freeze_on_activate,
             annotations_visible: file.annotations_visible.unwrap_or(true),
+            per_workspace_annotations: file.per_workspace_annotations,
             whiteboard_color: crate::color_to_srgb(
                 crate::cli::opaque_color(file.whiteboard.color.as_deref().unwrap_or("#EBEBEB"))
                     .map_err(|error| format!("whiteboard.color: {error}"))?,

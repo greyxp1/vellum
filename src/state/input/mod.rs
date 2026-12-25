@@ -325,9 +325,10 @@ impl State {
             && self.mode != super::Mode::Image
             && matches!(action, Action::Shortcut(Cancel, _));
         let mut anchor = self.pointer.focus.position;
-        // Compositors report no pointer while it is hidden.
-        if anchor.is_none() && matches!(action, Action::Shortcut(Paste, _)) {
-            anchor = self.focus_output_center();
+        if matches!(action, Action::Shortcut(Paste | ToggleGlobal, _)) {
+            // Compositors report no pointer while it is hidden.
+            anchor = anchor.or_else(|| self.focus_output_center());
+            self.select_workspace();
         }
         let effect = self.draw.handle_action(action, anchor);
         if capturing {
@@ -366,6 +367,7 @@ impl State {
             self.dismiss_picker();
         }
         self.focus_keyboard_on_input();
+        self.select_workspace();
         self.render_requested |= self.draw.pointer_down(point, modifiers, tool_override);
         if self.draw.editor().is_drawing_pen() {
             self.pending_pen_motion.reset(Some(point));

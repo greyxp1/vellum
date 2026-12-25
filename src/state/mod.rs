@@ -8,6 +8,7 @@ mod output;
 mod render;
 mod status;
 mod wayland;
+mod workspace;
 
 use wayland_client::QueueHandle;
 
@@ -64,6 +65,7 @@ pub(crate) struct State {
     image: Option<image::EditedImage>,
     pending_pen_motion: PendingPenMotion,
     render_requested: bool,
+    workspaces: workspace::Workspaces,
 
     wayland: WaylandState,
     draw: draw::DrawState,
@@ -102,6 +104,10 @@ impl State {
         if settings.annotations_visible != previous.annotations_visible {
             self.annotations_visible = settings.annotations_visible;
         }
+        if settings.per_workspace_annotations != previous.per_workspace_annotations {
+            self.draw
+                .set_per_workspace(settings.per_workspace_annotations);
+        }
         if settings.whiteboard_color != previous.whiteboard_color {
             self.whiteboard_color = settings.whiteboard_color;
         }
@@ -136,6 +142,19 @@ impl State {
         }
     }
 
+    /// Ends gestures and text edits, keeping an open picker and draining held input unless leaving
+    /// drawing mode.
+    fn end_interaction(&mut self, staying_active: bool) {
+        let preserve_picker = staying_active && self.draw.editor().picker_active();
+        self.pending_pen_motion.reset(None);
+        self.keyboard.cancel_repeat();
+        if !preserve_picker {
+            self.cancel_gestures(staying_active);
+        }
+        self.draw.deactivate(preserve_picker);
+        self.sync_text_input();
+    }
+
     fn set_mode(&mut self, mode: Mode) {
         if self.mode == mode {
             return;
@@ -144,16 +163,8 @@ impl State {
             self.finish_gesture();
         }
         let was_active = self.is_active();
-        let preserve_picker =
-            was_active && mode != Mode::Inactive && self.draw.editor().picker_active();
         self.stop_freeze(true);
-        self.pending_pen_motion.reset(None);
-        self.keyboard.cancel_repeat();
-        if !preserve_picker {
-            self.cancel_gestures(was_active && mode != Mode::Inactive);
-        }
-        self.draw.deactivate(preserve_picker);
-        self.sync_text_input();
+        self.end_interaction(was_active && mode != Mode::Inactive);
         if !self.close_image() {
             return;
         }
@@ -234,15 +245,8 @@ impl State {
         if enabled == self.draw.editor().presentation {
             return;
         }
-        let preserve_picker = self.draw.editor().picker_active();
         self.flush_pen_motion();
-        self.pending_pen_motion.reset(None);
-        self.keyboard.cancel_repeat();
-        if !preserve_picker {
-            self.cancel_gestures(true);
-        }
-        self.draw.deactivate(preserve_picker);
-        self.sync_text_input();
+        self.end_interaction(true);
         self.draw.set_presentation(enabled);
         self.damage_presentation();
         self.refresh_cursor();

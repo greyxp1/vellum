@@ -269,6 +269,7 @@ impl State {
             return;
         }
         output_state.origin = origin;
+        self.update_workspaces();
         self.invalidate_freeze();
         self.draw.damage(output);
         self.request_render();

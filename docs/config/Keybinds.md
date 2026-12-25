@@ -15,6 +15,7 @@
 | `cancel` (cancel, deselect, or exit drawing mode) | <kbd>Escape</kbd> |
 | `toggle_fill` (shape fill or text background) | <kbd>f</kbd> |
 | `cycle_shadow` (grouped, separate, or none) | <kbd>s</kbd> |
+| `toggle_global` (selected or new annotations on all workspaces or only this one) | <kbd>g</kbd> |
 | `bring_forward` (past the next overlapping annotation) | <kbd>bracketright</kbd> |
 | `send_backward` (behind the previous overlapping annotation) | <kbd>bracketleft</kbd> |
 | `bring_to_front` | <kbd>Shift</kbd>+<kbd>bracketright</kbd> |

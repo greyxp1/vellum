@@ -9,6 +9,7 @@ pub(super) use shapes::{
 };
 use shapes::{pixel_aligned_segment, shape};
 
+use crate::WorkspaceId;
 use crate::render::Geometry;
 pub(crate) use crate::tool::Shadow;
 use peniko::Fill;
@@ -348,14 +349,16 @@ pub(in crate::draw) fn text_overhang(style: Style, [x, y]: [f32; 2]) -> f32 {
 #[derive(Debug, Clone)]
 pub struct Element {
     pub id: ElementId,
-    /// Stacking position, unique like `id`. Reordering only exchanges orders between elements.
-    pub order: ElementId,
+    /// Stacking position, unique like `id`.
+    pub order: i64,
     pub preset: Arc<str>,
     pub kind: ElementKind,
     pub style: Style,
     pub bounds: Bounds,
     pub geometry: Geometry,
     pub fade_started_at: Option<std::time::Instant>,
+    /// The only workspace showing the element, or `None` for all of them.
+    pub workspace: Option<WorkspaceId>,
 }
 
 impl Element {
@@ -423,13 +426,14 @@ impl Element {
         };
         Self {
             id,
-            order: id,
+            order: id as i64,
             preset,
             kind,
             style,
             bounds,
             geometry,
             fade_started_at: None,
+            workspace: None,
         }
     }
 
@@ -448,6 +452,11 @@ impl Element {
             (self.bounds, self.geometry) = shape(&self.kind, self.style);
         }
         (kind, style)
+    }
+
+    pub(super) fn translate(&mut self, offset: Point) {
+        self.kind = self.kind.translated(offset);
+        (self.bounds, self.geometry) = shape(&self.kind, self.style);
     }
 
     pub(super) fn restart_fade(&mut self) {

@@ -23,6 +23,7 @@ Vellum supports live config reloading.
 | `clear_on_cancel` | `false` | Clear annotations when Cancel exits drawing mode. |
 | `freeze_on_activate` | `false` | Freeze the screen when entering drawing mode. |
 | `annotations_visible` | `true` | Show annotations outside drawing mode. |
+| `per_workspace_annotations` | `false` | Show new desktop annotations only on the workspace they are drawn on. |
 
 ### Presentation
 

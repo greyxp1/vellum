@@ -21,6 +21,7 @@ pub(crate) enum BindingAction {
     Clear,
     ToggleFill,
     CycleShadow,
+    ToggleGlobal,
     BringForward,
     SendBackward,
     BringToFront,
@@ -67,6 +68,7 @@ impl BindingAction {
             self,
             Self::ToggleFill
                 | Self::CycleShadow
+                | Self::ToggleGlobal
                 | Self::ToggleEraser
                 | Self::ToggleWhiteboard
                 | Self::TogglePresentation
@@ -283,6 +285,7 @@ impl Keybinds {
                 (Redo, &["Ctrl+Shift+z", "Ctrl+y", "MouseForward"]),
                 (ToggleFill, &["f"]),
                 (CycleShadow, &["s"]),
+                (ToggleGlobal, &["g"]),
                 (BringForward, &["bracketright"]),
                 (SendBackward, &["bracketleft"]),
                 (BringToFront, &["Shift+bracketright"]),

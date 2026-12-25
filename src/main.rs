@@ -19,6 +19,7 @@ use cli::{Cli, Command};
 
 pub(crate) type Rgba = [f32; 4];
 pub(crate) type OutputId = u32;
+pub(crate) type WorkspaceId = u32;
 
 pub(crate) fn color_to_srgb(color: color::DynamicColor) -> Rgba {
     color.convert(color::ColorSpaceTag::Srgb).clip().components

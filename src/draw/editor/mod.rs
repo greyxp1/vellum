@@ -6,15 +6,17 @@ mod properties;
 use self::interaction::Interaction;
 pub(super) use self::preview::LiveElement;
 use super::Modifiers;
-use super::history::{Entry as HistoryEntry, History};
+use super::history::{Change, History};
 use super::picker::{Choice, Picker};
 use super::scene::{Element, ElementId, ElementKind, Point, Style};
 use super::selection;
 use super::text_edit::{TextEdit, TextInputBatch};
-use crate::Rgba;
 use crate::config::{BindingAction, Property, ToolDefinition, ToolProperties};
 use crate::tool::{Primitive, ToolId};
+use crate::{Rgba, WorkspaceId};
 use std::sync::Arc;
+
+const HIDDEN: usize = 3;
 
 #[derive(Default)]
 struct Document {
@@ -40,8 +42,41 @@ impl Document {
             return false;
         }
         let elements = std::mem::take(&mut self.elements);
-        self.history.record(HistoryEntry::Clear(elements), false);
+        self.history
+            .record(elements.into_iter().map(Change::Remove), false);
         true
+    }
+
+    /// Moves the elements of matching workspaces and their history into a new document.
+    fn take(&mut self, matches: impl Fn(WorkspaceId) -> bool) -> Self {
+        let taken = |element: &Element| element.workspace.is_some_and(&matches);
+        let ids = sorted(
+            self.elements
+                .iter()
+                .chain(self.history.removed())
+                .filter(|element| taken(element))
+                .map(|element| element.id),
+        );
+        Self {
+            elements: self
+                .elements
+                .extract_if(.., |element| taken(element))
+                .collect(),
+            history: self.history.take(&ids),
+        }
+    }
+
+    fn merge(&mut self, other: Self) {
+        self.elements.extend(other.elements);
+        self.elements.sort_unstable_by_key(|element| element.order);
+        self.history.merge(other.history);
+    }
+
+    fn translate(&mut self, offset: Point) {
+        for element in &mut self.elements {
+            element.translate(offset);
+        }
+        self.history.translate(offset);
     }
 
     /// Replaces the changed elements and records their previous states as one undo step.
@@ -59,12 +94,12 @@ impl Document {
             }
             if let Some((kind, style)) = change(element) {
                 let (kind, style) = element.replace(kind, style);
-                updates.push((element.id, kind, style));
+                updates.push(Change::Update(element.id, kind, style));
             }
         }
         let changed = !updates.is_empty();
         if changed {
-            self.history.record(HistoryEntry::Update(updates), merge);
+            self.history.record(updates, merge);
         }
         changed
     }
@@ -98,17 +133,23 @@ pub(crate) struct Editor {
     color: [f32; 3],
     default_color: [f32; 3],
     tool_wheel: Vec<ToolId>,
-    // IDs and initial stacking orders increase on insertion.
     document: Document,
-    // The documents of inactive canvases, indexed by canvas.
-    parked: [Document; 3],
+    // The documents of inactive canvases, indexed by canvas, then the desktop annotations of
+    // inactive workspaces.
+    parked: [Document; HIDDEN + 1],
+    // The workspace with input, if the compositor reports it.
+    workspace: Option<WorkspaceId>,
+    // New annotations belong to `workspace` instead of all workspaces.
+    pub(in crate::draw) per_workspace: bool,
     pub(in crate::draw) canvas: super::Canvas,
     pub(crate) presentation: bool,
     pub(in crate::draw) presentation_settings: crate::config::PresentationSettings,
     selected: Vec<ElementId>,
     copied: Vec<Element>,
     interaction: Option<Interaction>,
+    // Also the next stacking order above all elements.
     next_id: ElementId,
+    lowest_order: i64,
     next_text_session: u64,
     picker: Option<Picker>,
     default_tool: ToolId,
@@ -139,6 +180,37 @@ impl Editor {
         }
     }
 
+    /// Moves the desktop annotations of `moved` workspaces, drops those of removed ones and hides
+    /// those of inactive ones.
+    pub(in crate::draw) fn update_workspaces(
+        &mut self,
+        moved: &[(WorkspaceId, Point)],
+        existing: &[WorkspaceId],
+        active: &[WorkspaceId],
+    ) {
+        let hidden = std::mem::take(&mut self.parked[HIDDEN]);
+        let desktop = if self.canvas == super::Canvas::Desktop {
+            &mut self.document
+        } else {
+            &mut self.parked[super::Canvas::Desktop as usize]
+        };
+        desktop.merge(hidden);
+        for &(workspace, offset) in moved {
+            let mut document = desktop.take(|id| id == workspace);
+            document.translate(offset);
+            desktop.merge(document);
+        }
+        desktop.take(|id| !existing.contains(&id));
+        self.parked[HIDDEN] = desktop.take(|id| !active.contains(&id));
+    }
+
+    /// Selects the workspace with input, committing text placed on the previous one.
+    pub(in crate::draw) fn set_workspace(&mut self, workspace: Option<WorkspaceId>) -> bool {
+        let committed = self.workspace != workspace && self.commit_text();
+        self.workspace = workspace;
+        committed
+    }
+
     /// Image annotations stay until saved, even in presentation mode.
     fn annotations_fade(&self) -> bool {
         self.presentation && self.canvas != super::Canvas::Image
@@ -166,6 +238,8 @@ impl Editor {
             tool_wheel: settings.tool_wheel.clone(),
             document: Document::default(),
             parked: Default::default(),
+            workspace: None,
+            per_workspace: settings.per_workspace_annotations,
             canvas: super::Canvas::Desktop,
             presentation: false,
             presentation_settings: settings.presentation,
@@ -173,6 +247,7 @@ impl Editor {
             copied: Vec::new(),
             interaction: None,
             next_id: 1,
+            lowest_order: 1,
             next_text_session: 1,
             picker: None,
             default_tool: tool,
@@ -357,11 +432,11 @@ impl Editor {
                 }
                 Paste => effect.changed = at.is_some_and(|at| self.paste(at)),
                 ToggleEraser => effect.changed = self.toggle_eraser(),
-                ToggleFill | CycleShadow => {
-                    let adjustment = if binding == ToggleFill {
-                        self.toggle_fill()
-                    } else {
-                        self.cycle_shadow()
+                ToggleFill | CycleShadow | ToggleGlobal => {
+                    let adjustment = match binding {
+                        ToggleFill => self.toggle_fill(),
+                        CycleShadow => self.cycle_shadow(),
+                        _ => self.toggle_global(),
                     };
                     effect.changed = adjustment.changed;
                     effect.feedback = adjustment.feedback;

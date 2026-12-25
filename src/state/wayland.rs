@@ -20,6 +20,7 @@ use wayland_protocols::ext::image_capture_source::v1::client::{
     ext_output_image_capture_source_manager_v1::ExtOutputImageCaptureSourceManagerV1,
 };
 use wayland_protocols::ext::image_copy_capture::v1::client::ext_image_copy_capture_manager_v1::ExtImageCopyCaptureManagerV1;
+use wayland_protocols::ext::workspace::v1::client::ext_workspace_manager_v1::ExtWorkspaceManagerV1;
 use wayland_protocols::wp::cursor_shape::v1::client::wp_cursor_shape_manager_v1::WpCursorShapeManagerV1;
 use wayland_protocols::wp::fractional_scale::v1::client::wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1;
 use wayland_protocols::wp::linux_dmabuf::zv1::client::zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1;
@@ -108,6 +109,7 @@ impl State {
             image: None,
             pending_pen_motion: PendingPenMotion::default(),
             render_requested: false,
+            workspaces: super::workspace::Workspaces::default(),
             wayland: WaylandState {
                 registry: globals.registry().clone(),
                 compositor,
@@ -147,6 +149,8 @@ impl State {
             qhandle,
         };
         state.add_outputs();
+        // Workspace groups refer to bound outputs.
+        let _ = globals.bind::<ExtWorkspaceManagerV1, _, _>(&state.qhandle, 1..=1, ());
 
         Ok((state, event_queue))
     }

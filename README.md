@@ -18,6 +18,7 @@ Vellum began as a fork of [Chameleos](https://github.com/Treeniks/chameleos) by 
 | Feature | Protocol |
 |---|---|
 | Overlay | [`wlr-layer-shell-unstable-v1`](https://wayland.app/protocols/wlr-layer-shell-unstable-v1) |
+| Per-workspace annotations | [`ext-workspace-v1`](https://wayland.app/protocols/ext-workspace-v1) |
 | Screen freeze | [`ext-image-copy-capture-v1`](https://wayland.app/protocols/ext-image-copy-capture-v1), [`ext-image-capture-source-v1`](https://wayland.app/protocols/ext-image-capture-source-v1) |
 | Fractional scaling | [`fractional-scale-v1`](https://wayland.app/protocols/fractional-scale-v1), [`viewporter`](https://wayland.app/protocols/viewporter) |
 | Cursor shapes | [`cursor-shape-v1`](https://wayland.app/protocols/cursor-shape-v1) |
