@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 use super::properties::Adjustment;
@@ -119,8 +120,9 @@ impl Editor {
         area: Bounds,
     ) -> Vec<ElementId> {
         let now = Instant::now();
+        let selected_ids: HashSet<_> = selected.iter().copied().collect();
         for element in &self.document.elements {
-            if !selected.contains(&element.id)
+            if !selected_ids.contains(&element.id)
                 && element.intersects(
                     area,
                     self.annotation_remaining(element, now),
