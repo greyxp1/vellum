@@ -18,6 +18,7 @@ pub(super) struct Workspaces {
     workspaces: Vec<Workspace>,
     /// The workspaces whose annotations are shown.
     active: Vec<WorkspaceId>,
+    removed: bool,
     next_id: WorkspaceId,
 }
 
@@ -89,11 +90,17 @@ impl State {
             .filter(|workspace| workspace.active)
             .map(|workspace| workspace.id)
             .collect();
-        if active == tracked.active && moved.is_empty() {
+        let removed = std::mem::take(&mut tracked.removed);
+        let active_changed = active != tracked.active;
+        if !active_changed && moved.is_empty() && !removed {
             return;
         }
         let ids = tracked.workspaces.iter().map(|workspace| workspace.id);
         let existing: Vec<_> = ids.collect();
+        if !active_changed && moved.is_empty() {
+            self.draw.prune_workspaces(&existing);
+            return;
+        }
         if self.mode == Mode::Desktop {
             // The unfinished annotation belongs to the workspace it was started on.
             self.finish_gesture();
@@ -208,9 +215,11 @@ impl Dispatch<ExtWorkspaceHandleV1, ()> for State {
                 }
             }
             Event::Removed => {
+                let previous_len = tracked.workspaces.len();
                 tracked
                     .workspaces
                     .retain(|workspace| workspace.handle != *handle);
+                tracked.removed |= tracked.workspaces.len() != previous_len;
                 handle.destroy();
             }
             _ => {}

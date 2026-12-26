@@ -204,6 +204,11 @@ impl Editor {
         self.parked[HIDDEN] = desktop.take(|id| !active.contains(&id));
     }
 
+    /// Drops the hidden desktop annotations of removed workspaces.
+    pub(in crate::draw) fn prune_workspaces(&mut self, existing: &[WorkspaceId]) {
+        self.parked[HIDDEN].take(|id| !existing.contains(&id));
+    }
+
     /// Selects the workspace with input, committing text placed on the previous one.
     pub(in crate::draw) fn set_workspace(&mut self, workspace: Option<WorkspaceId>) -> bool {
         let committed = self.workspace != workspace && self.commit_text();

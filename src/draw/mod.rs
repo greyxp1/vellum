@@ -168,6 +168,10 @@ impl DrawState {
         self.record(true);
     }
 
+    pub(crate) fn prune_workspaces(&mut self, existing: &[WorkspaceId]) {
+        self.editor.prune_workspaces(existing);
+    }
+
     pub(crate) fn set_per_workspace(&mut self, enabled: bool) {
         self.editor.per_workspace = enabled;
     }
