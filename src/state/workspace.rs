@@ -174,6 +174,11 @@ impl Dispatch<ExtWorkspaceGroupHandleV1, ()> for State {
                     workspace.group = Some(handle.clone());
                 }
             }
+            Event::WorkspaceLeave { workspace } => {
+                if let Some(workspace) = workspaces.workspace_mut(&workspace) {
+                    workspace.group.take_if(|group| *group == *handle);
+                }
+            }
             Event::Removed => {
                 workspaces.groups.remove(index);
                 handle.destroy();
