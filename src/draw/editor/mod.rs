@@ -298,6 +298,9 @@ impl Editor {
                     if defaults.size == properties.size {
                         properties.size = tool.size_range.clamp(old.size);
                     }
+                    if defaults.color == properties.color {
+                        properties.color = old.color;
+                    }
                     if defaults.opacity == properties.opacity {
                         properties.opacity = old.opacity;
                     }

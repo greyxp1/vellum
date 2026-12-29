@@ -164,7 +164,7 @@ impl Editor {
             properties.shadow = value;
         } else if let ToolSetting::Color { value } = setting {
             let [r, g, b, alpha] = crate::color_to_srgb(value);
-            self.color = [r, g, b];
+            *properties.color.as_mut().unwrap_or(&mut self.color) = [r, g, b];
             if alpha < 1.0 && primitive.supports_opacity() {
                 properties.opacity = alpha;
             }
@@ -400,10 +400,11 @@ impl Editor {
 
     pub(super) fn apply_color(&mut self, color: Rgba) {
         let [r, g, b, alpha] = color;
-        self.color = [r, g, b];
         let id = self.color_tool();
+        let properties = &mut self.tool_properties[id.0];
+        *properties.color.as_mut().unwrap_or(&mut self.color) = [r, g, b];
         if alpha < 1.0 && self.tools[id.0].primitive.supports_opacity() {
-            self.tool_properties[id.0].opacity = alpha;
+            properties.opacity = alpha;
         }
         if let Some(edit) = self.text_edit_mut() {
             recolor(&mut edit.style.color, color);
@@ -416,11 +417,14 @@ impl Editor {
     }
 
     pub(crate) fn named_tool_style(&self, id: Option<&str>) -> Result<(Primitive, Style), String> {
-        let id = id
-            .map(|name| self.resolve_tool(name))
-            .transpose()?
-            .unwrap_or(self.tool);
-        Ok((self.tools[id.0].primitive, self.tool_style(id)))
+        let target = id.map(|name| self.resolve_tool(name)).transpose()?;
+        let id = target.unwrap_or(self.tool);
+        let mut style = self.tool_style(id);
+        if target.is_none() {
+            // The eraser picks colors for the previous drawing tool.
+            style.color = self.tool_style(self.color_tool()).color;
+        }
+        Ok((self.tools[id.0].primitive, style))
     }
 
     fn update_live_style(&mut self, tool: ToolId, update: impl FnOnce(&mut Style)) {

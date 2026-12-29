@@ -189,7 +189,7 @@ pub(crate) enum ToolSetting {
         #[arg(value_enum)]
         value: Shadow,
     },
-    /// Change the shared drawing color. Translucent colors also set tool opacity where supported
+    /// Drawing color, shared by default. Translucent colors also set opacity where supported
     Color {
         #[arg(value_parser = visible_color)]
         value: DynamicColor,

@@ -170,6 +170,7 @@ struct ToolConfig {
     steps: PerProperty<Option<f32>>,
     #[serde(default)]
     stops: PerProperty<Option<Vec<f32>>>,
+    color: Option<String>,
     opacity: Option<f32>,
     roundness: Option<f32>,
     filled: Option<bool>,
@@ -225,6 +226,8 @@ impl ToolDefinition {
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) struct ToolProperties {
     pub size: f32,
+    /// Replaces the shared color.
+    pub color: Option<[f32; 3]>,
     pub opacity: f32,
     pub roundness: f32,
     pub filled: bool,
@@ -232,7 +235,8 @@ pub(crate) struct ToolProperties {
 }
 
 impl ToolProperties {
-    pub(crate) fn style(self, [r, g, b]: [f32; 3]) -> Style {
+    pub(crate) fn style(self, shared_color: [f32; 3]) -> Style {
+        let [r, g, b] = self.color.unwrap_or(shared_color);
         Style {
             size: self.size,
             color: [r, g, b, self.opacity],
@@ -435,6 +439,11 @@ impl Settings {
                 }
             }
             for (field, configured, supported) in [
+                (
+                    "color",
+                    config.color.is_some(),
+                    primitive.supports_opacity(),
+                ),
                 ("filled", config.filled.is_some(), primitive.supports_fill()),
                 (
                     "shadow",
@@ -452,6 +461,13 @@ impl Settings {
                     return unsupported(field);
                 }
             }
+            let color = config
+                .color
+                .as_deref()
+                .map(crate::cli::visible_color)
+                .transpose()
+                .map_err(|error| format!("{prefix}.color: {error}"))?
+                .map(crate::color_to_srgb);
             let fallback_range = if primitive == Primitive::Text {
                 file.size_range.resolve(SizeRange::TEXT)
             } else {
@@ -469,7 +485,7 @@ impl Settings {
                         Primitive::Eraser => 10.0,
                         _ => stroke_size,
                     }),
-                    Property::Opacity => default_color[3],
+                    Property::Opacity => color.unwrap_or(default_color)[3],
                     Property::Roundness => match primitive {
                         Primitive::Pen => 1.0,
                         Primitive::Line => 0.5,
@@ -538,6 +554,7 @@ impl Settings {
                 icon,
                 properties: ToolProperties {
                     size: values.size,
+                    color: color.map(|[r, g, b, _]| [r, g, b]),
                     opacity: values.opacity,
                     roundness: values.roundness,
                     filled: if primitive == Primitive::Text {
