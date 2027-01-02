@@ -34,7 +34,7 @@ opacity = 0.4
 | `line` | `5` | `0.5` | On |
 | `arrow` | `5` | `0.25` | Off |
 | `triangle` | `5` | `0` | On |
-| `rectangle` | `5` | `0.1` | On |
+| `rectangle` | `3` | `0` | On |
 | `ellipse` | `5` | | On |
 | `text` | `16` | `0.1` | On |
 | `eraser` | `10` | | Off |

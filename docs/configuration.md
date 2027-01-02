@@ -29,7 +29,7 @@ Works globally, per [mode](./modes.md), or per [tool](./tools.md).
 
 | Option | Default | Description |
 | --- | --- | --- |
-| `size` | `5` (`16` text, `10` eraser) | Stroke size in pixels (set text and eraser under [Tools](./tools.md)) |
+| `size` | `5` (`3` rectangle, `16` text, `10` eraser) | Stroke size in pixels (set text and eraser under [Tools](./tools.md)) |
 | `color` | First in `palette` | Starting [CSS color](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Values/color_value#syntax) |
 | `opacity` | From `color` | Opacity (`0.05`–`1`), overrides color alpha |
 | `roundness` | Per tool | Corner or stroke roundness (`0`–`1`) |

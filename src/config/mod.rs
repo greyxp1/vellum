@@ -543,6 +543,7 @@ impl DrawingSettings {
                     Property::Size => range.clamp(match primitive {
                         Primitive::Text => 16.0,
                         Primitive::Eraser => 10.0,
+                        Primitive::Rectangle => file.size.unwrap_or(3.0),
                         _ => size,
                     }),
                     Property::Opacity => {
@@ -559,7 +560,7 @@ impl DrawingSettings {
                                 Primitive::Pen => 1.0,
                                 Primitive::Line => 0.5,
                                 Primitive::Arrow => 0.25,
-                                Primitive::Rectangle | Primitive::Text => 0.1,
+                                Primitive::Text => 0.1,
                                 _ => 0.0,
                             })
                         } else {
