@@ -66,36 +66,45 @@ fn write_config_manual(path: &Path) -> std::io::Result<()> {
     let mut man = std::fs::File::create(path)?;
     writeln!(
         man,
-        ".TH VELLUM 5\n.SH NAME\nvellum \\- configuration file for the Vellum screen annotation overlay"
+        ".TH VELLUM 5\n.SH NAME\nvellum \\- manual and configuration file for the Vellum screen annotation overlay"
     )?;
-    // Render the reference's headings, paragraphs and table rows as man paragraphs.
-    for (page, section) in [
-        ("Global-settings", "GLOBAL SETTINGS"),
-        ("Per-tool-settings", "PER-TOOL SETTINGS"),
-        ("Keybinds", "KEYBINDS"),
+    // Render the reference's headings, paragraphs, code blocks and table rows as man paragraphs.
+    for page in [
+        "controls",
+        "configuration",
+        "tools",
+        "modes",
+        "keybinds",
+        "examples",
     ] {
-        let path = format!("docs/config/{page}.md");
-        println!("cargo:rerun-if-changed={path}");
-        writeln!(man, ".SH {section}")?;
-        let markdown = std::fs::read_to_string(path)?;
+        let source = format!("docs/{page}.md");
+        println!("cargo:rerun-if-changed={source}");
+        let markdown = std::fs::read_to_string(source)?;
         let mut columns = None;
+        let mut in_code = false;
         for line in markdown.lines() {
-            if let Some(row) = line.strip_prefix('|').and_then(|row| row.strip_suffix('|')) {
+            if line.starts_with("```") {
+                columns = None;
+                in_code = !in_code;
+                if in_code {
+                    writeln!(man, ".nf\n.RS 4")?;
+                } else {
+                    writeln!(man, ".RE\n.fi")?;
+                }
+            } else if in_code {
+                writeln!(man, "\\&{}", line.replace('\\', "\\e").replace('-', "\\-"))?;
+            } else if let Some(row) = line.strip_prefix('|').and_then(|row| row.strip_suffix('|')) {
                 let mut cells = row.split('|').map(str::trim);
                 if columns.is_none() {
                     columns = Some(cells.skip(1).collect::<Vec<_>>());
                 } else if let Some(term) = cells.next().filter(|term| !term.starts_with("---")) {
                     writeln!(man, ".TP\n\\fB{}\\fR", man_text(term))?;
                     for (label, value) in columns.as_deref().unwrap_or_default().iter().zip(cells) {
-                        if value.is_empty() || (*label == "Supported primitives" && value == "All")
-                        {
+                        if value.is_empty() {
                             continue;
                         }
                         let text = man_text(value);
-                        if matches!(
-                            *label,
-                            "What it changes" | "Supported values" | "Default bindings"
-                        ) {
+                        if matches!(*label, "Description" | "Effect") {
                             writeln!(man, "\\&{text}")?;
                         } else {
                             let period = if text.ends_with('.') { "" } else { "." };
@@ -105,15 +114,22 @@ fn write_config_manual(path: &Path) -> std::io::Result<()> {
                 }
             } else {
                 columns = None;
-                if let Some(heading) = line.strip_prefix("### ") {
+                if let Some(heading) = line.strip_prefix("# ") {
+                    writeln!(man, ".SH {}", man_text(&heading.to_ascii_uppercase()))?;
+                } else if let Some(heading) = line
+                    .strip_prefix("### ")
+                    .or_else(|| line.strip_prefix("## "))
+                {
                     writeln!(man, ".SS {}", man_text(heading))?;
+                } else if let Some(item) = line.strip_prefix("- ") {
+                    writeln!(man, ".IP \"\\(bu\" 2\n\\&{}", man_text(item))?;
                 } else if let Some((number, item)) = line.split_once(". ").filter(|(number, _)| {
                     !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit())
                 }) {
                     writeln!(man, ".IP \"{number}.\" 3\n\\&{}", man_text(item))?;
                 } else if line.is_empty() {
                     writeln!(man, ".PP")?;
-                } else if !line.starts_with("## ") {
+                } else {
                     writeln!(man, "\\&{}", man_text(line))?;
                 }
             }
@@ -121,7 +137,7 @@ fn write_config_manual(path: &Path) -> std::io::Result<()> {
     }
     writeln!(
         man,
-        ".SH SEE ALSO\n.BR vellum (1)\n.PP\nhttps://github.com/greyxp1/vellum/wiki/Examples"
+        ".SH SEE ALSO\n.BR vellum (1)\n.PP\nhttps://greyxp1.github.io/vellum/"
     )
 }
 
@@ -129,6 +145,7 @@ fn man_text(markdown: &str) -> String {
     let mut text = markdown
         .replace('\\', "\\e")
         .replace('-', "\\-")
+        .replace("**", "")
         .replace('`', "")
         .replace("<kbd>", "")
         .replace("</kbd>", "")

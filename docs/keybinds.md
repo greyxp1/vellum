@@ -1,34 +1,61 @@
-### `[keybinds]`
+# Keybinds
 
-| Action | Default bindings |
+Override any binding in `config.toml` using XKB key names:
+
+```toml
+[keybinds]
+clear = ["Ctrl+Shift+Delete"]
+toggle_freeze = [] # unbind
+```
+
+## `[keybinds]`
+
+### Drawing
+
+| Action | Default |
 | --- | --- |
 | `draw` | <kbd>MouseLeft</kbd> |
 | `open_picker` | <kbd>MouseRight</kbd> |
-| `erase` (hold to erase, click to toggle) | <kbd>MouseMiddle</kbd> |
+| `erase` | <kbd>MouseMiddle</kbd> |
+| `toggle_eraser` | |
+| `toggle_fill` | <kbd>f</kbd> |
+| `cycle_shadow` | <kbd>s</kbd> |
+| `toggle_global` | <kbd>g</kbd> |
+
+### Editing
+
+| Action | Default |
+| --- | --- |
 | `undo` | <kbd>Ctrl</kbd>+<kbd>z</kbd>, <kbd>MouseBack</kbd> |
 | `redo` | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>z</kbd>, <kbd>Ctrl</kbd>+<kbd>y</kbd>, <kbd>MouseForward</kbd> |
 | `select_all` | <kbd>Ctrl</kbd>+<kbd>a</kbd> |
-| `copy` (between any canvases) | <kbd>Ctrl</kbd>+<kbd>c</kbd> |
+| `copy` | <kbd>Ctrl</kbd>+<kbd>c</kbd> |
 | `cut` | <kbd>Ctrl</kbd>+<kbd>x</kbd> |
-| `paste` (at the pointer) | <kbd>Ctrl</kbd>+<kbd>v</kbd> |
+| `paste` | <kbd>Ctrl</kbd>+<kbd>v</kbd> |
 | `delete` | <kbd>Delete</kbd>, <kbd>BackSpace</kbd> |
-| `cancel` (cancel, deselect, or exit drawing mode) | <kbd>Escape</kbd> |
-| `toggle_fill` (shape fill or text background) | <kbd>f</kbd> |
-| `cycle_shadow` (grouped, separate, or none) | <kbd>s</kbd> |
-| `toggle_global` (selected or new annotations on all workspaces or only this one) | <kbd>g</kbd> |
-| `bring_forward` (past the next overlapping annotation) | <kbd>bracketright</kbd> |
-| `send_backward` (behind the previous overlapping annotation) | <kbd>bracketleft</kbd> |
+| `cancel` | <kbd>Escape</kbd> |
+| `clear` | <kbd>Ctrl</kbd>+<kbd>Delete</kbd> |
+
+### Ordering
+
+| Action | Default |
+| --- | --- |
+| `bring_forward` | <kbd>bracketright</kbd> |
+| `send_backward` | <kbd>bracketleft</kbd> |
 | `bring_to_front` | <kbd>Shift</kbd>+<kbd>bracketright</kbd> |
 | `send_to_back` | <kbd>Shift</kbd>+<kbd>bracketleft</kbd> |
+
+### Modes
+
+| Action | Default |
+| --- | --- |
 | `toggle_whiteboard` | <kbd>w</kbd> |
 | `toggle_presentation` | <kbd>p</kbd> |
 | `toggle_freeze` | <kbd>space</kbd> |
-| `toggle_eraser` | |
-| `clear` (all annotations) | <kbd>Ctrl</kbd>+<kbd>Delete</kbd> |
 
-### `[text_keybinds]`
+## `[text_keybinds]`
 
-| Action | Default bindings |
+| Action | Default |
 | --- | --- |
 | `undo` | <kbd>Ctrl</kbd>+<kbd>z</kbd> |
 | `redo` | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>z</kbd>, <kbd>Ctrl</kbd>+<kbd>y</kbd> |
@@ -42,13 +69,7 @@
 | `backspace_word` | <kbd>Ctrl</kbd>+<kbd>BackSpace</kbd> |
 | `commit_text` | <kbd>Return</kbd>, <kbd>KP_Enter</kbd> |
 | `newline` | <kbd>Shift</kbd>+<kbd>Return</kbd>, <kbd>Shift</kbd>+<kbd>KP_Enter</kbd> |
-| `left` | <kbd>Left</kbd> |
-| `right` | <kbd>Right</kbd> |
-| `up` | <kbd>Up</kbd> |
-| `down` | <kbd>Down</kbd> |
-| `word_left` | <kbd>Ctrl</kbd>+<kbd>Left</kbd> |
-| `word_right` | <kbd>Ctrl</kbd>+<kbd>Right</kbd> |
-| `home` | <kbd>Home</kbd> |
-| `end` | <kbd>End</kbd> |
-| `text_start` | <kbd>Ctrl</kbd>+<kbd>Home</kbd> |
-| `text_end` | <kbd>Ctrl</kbd>+<kbd>End</kbd> |
+| `left` / `right` / `up` / `down` | <kbd>Left</kbd> / <kbd>Right</kbd> / <kbd>Up</kbd> / <kbd>Down</kbd> |
+| `word_left` / `word_right` | <kbd>Ctrl</kbd>+<kbd>Left</kbd> / <kbd>Ctrl</kbd>+<kbd>Right</kbd> |
+| `home` / `end` | <kbd>Home</kbd> / <kbd>End</kbd> |
+| `text_start` / `text_end` | <kbd>Ctrl</kbd>+<kbd>Home</kbd> / <kbd>Ctrl</kbd>+<kbd>End</kbd> |

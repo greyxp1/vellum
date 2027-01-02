@@ -24,7 +24,7 @@ rustPlatform.buildRustPackage {
       ../Cargo.toml
       ../Cargo.lock
       ../build.rs
-      ../docs/config
+      (lib.fileset.fileFilter (file: file.hasExt "md") ../docs)
       ../src
       ../xtask/Cargo.toml
       ../xtask/src

@@ -92,7 +92,7 @@ cargo xtask install
 
 ## Usage
 
-The [wiki](https://github.com/greyxp1/vellum/wiki) documents the latest release. For `master`, see [docs/](docs/).
+See the [documentation](https://greyxp1.github.io/vellum/) for controls, configuration, keybinds, and examples.
 
 Run `vellum &` and bind `vellum toggle` to a compositor shortcut. For example, in niri:
 

@@ -1,0 +1,11 @@
+[book]
+title = "Vellum"
+src = "docs"
+
+[output.html]
+default-theme = "light"
+preferred-dark-theme = "coal"
+no-section-label = true
+additional-css = ["theme/custom.css"]
+git-repository-url = "https://github.com/greyxp1/vellum"
+edit-url-template = "https://github.com/greyxp1/vellum/edit/master/{path}"

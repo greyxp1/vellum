@@ -1,0 +1,291 @@
+:root {
+  --content-max-width: 1000px;
+  --sidebar-width: 250px;
+  --menu-bar-height: 52px;
+  --sans-font: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --mono-font: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.light,
+.rust {
+  --bg: #f9f6f0;
+  --fg: #26242b;
+  --fg-muted: #544f5d;
+  --sidebar-bg: #f1ece2;
+  --sidebar-fg: #544f5d;
+  --sidebar-non-existant: #696373;
+  --sidebar-active: #1a56ad;
+  --sidebar-spacer: #dfd7c8;
+  --scrollbar: #cfc5b3;
+  --icons: #696373;
+  --icons-hover: #26242b;
+  --links: #1a56ad;
+  --links-hover: #134187;
+  --brand-soft: rgba(26, 86, 173, 0.1);
+  --inline-code-color: #9e4216;
+  --inline-code-bg: #ece4d6;
+  --code-block-bg: #f1ece2;
+  --theme-popup-bg: #fcfaf6;
+  --theme-popup-border: #cfc5b3;
+  --theme-hover: #eae3d5;
+  --quote-bg: #f1ece2;
+  --quote-border: #cfc5b3;
+  --table-border-color: #dfd7c8;
+  --table-header-bg: #eae3d5;
+  --table-alternate-bg: transparent;
+  --kbd-bg: #fcfaf6;
+  --kbd-border: #cfc5b3;
+  --kbd-shadow: #cfc5b3;
+  --searchbar-border-color: #cfc5b3;
+  --searchbar-bg: #fcfaf6;
+  --searchbar-fg: #26242b;
+  --hl-base: #26242b;
+  --hl-section: #023b95;
+  --hl-key: #032563;
+  --hl-string: #702c00;
+  --hl-number: #023b95;
+  --hl-comment: #544f5d;
+}
+
+.coal,
+.navy,
+.ayu {
+  --bg: #232634;
+  --fg: #e4e7f4;
+  --fg-muted: #c0c7df;
+  --sidebar-bg: #1d202c;
+  --sidebar-fg: #c0c7df;
+  --sidebar-non-existant: #9ba4c0;
+  --sidebar-active: #93c5ff;
+  --sidebar-spacer: #34394e;
+  --scrollbar: #434963;
+  --icons: #9ba4c0;
+  --icons-hover: #e4e7f4;
+  --links: #93c5ff;
+  --links-hover: #b5d8ff;
+  --brand-soft: rgba(147, 197, 255, 0.14);
+  --inline-code-color: #f4c28e;
+  --inline-code-bg: #2e3346;
+  --code-block-bg: #1b1e2a;
+  --theme-popup-bg: #292d3e;
+  --theme-popup-border: #434963;
+  --theme-hover: #2b2f40;
+  --quote-bg: #1d202c;
+  --quote-border: #434963;
+  --table-border-color: #34394e;
+  --table-header-bg: #2b2f40;
+  --table-alternate-bg: transparent;
+  --kbd-bg: #30354a;
+  --kbd-border: #434963;
+  --kbd-shadow: #171924;
+  --searchbar-border-color: #434963;
+  --searchbar-bg: #1d202c;
+  --searchbar-fg: #e4e7f4;
+  --searchresults-header-fg: #c0c7df;
+  --searchresults-border-color: #34394e;
+  --searchresults-li-bg: #292d3e;
+  --search-mark-bg: rgba(147, 197, 255, 0.25);
+  --hl-base: #c6d0f5;
+  --hl-section: #81c8be;
+  --hl-key: #c6d0f5;
+  --hl-string: #a6d189;
+  --hl-number: #ef9f76;
+  --hl-comment: #9ba4c0;
+}
+
+body {
+  font-family: var(--sans-font);
+  -webkit-font-smoothing: antialiased;
+}
+
+.content main {
+  font-size: 1.6rem;
+  line-height: 1.7;
+  padding: 0 2rem 4rem;
+}
+
+.content a:hover {
+  color: var(--links-hover);
+}
+
+.content h1 {
+  font-size: 3rem;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  margin-top: 1.6rem;
+  margin-bottom: 1.6rem;
+}
+
+.content h2 {
+  font-size: 2.1rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  margin-top: 3.2rem;
+  padding-top: 1.6rem;
+  border-top: 1px solid var(--table-border-color);
+}
+
+.content h3 {
+  font-size: 1.7rem;
+  font-weight: 600;
+  margin-top: 2.2rem;
+}
+
+/* Top bar & sidebar */
+.menu-bar {
+  border-bottom: 1px solid var(--table-border-color);
+}
+
+.menu-title {
+  font-size: 1.6rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.sidebar {
+  border-right: 1px solid var(--table-border-color);
+}
+
+.sidebar .sidebar-scrollbox {
+  padding: 1.6rem 1.2rem;
+}
+
+.chapter li.chapter-item {
+  margin-top: 0.3rem;
+  line-height: 1.5;
+}
+
+.chapter li a {
+  padding: 0.45rem 0.85rem;
+  border-radius: 6px;
+  font-size: 1.45rem;
+}
+
+.chapter li a:hover {
+  background: var(--brand-soft);
+  color: var(--sidebar-active);
+}
+
+.chapter li a.active {
+  background: var(--brand-soft);
+  color: var(--sidebar-active);
+  font-weight: 600;
+}
+
+/* Tables: native scroll on narrow screens, full-width aligned on desktop */
+table {
+  display: block;
+  overflow-x: auto;
+  width: fit-content;
+  max-width: 100%;
+  margin: 1.6rem 0 2.4rem;
+  border-collapse: separate;
+  border-spacing: 0;
+  border: 1px solid var(--table-border-color);
+  border-radius: 8px;
+}
+
+table thead th,
+table tbody td {
+  border: none;
+  border-bottom: 1px solid var(--table-border-color);
+  padding: 9px 14px;
+  text-align: left;
+  vertical-align: top;
+}
+
+table thead th {
+  background: var(--table-header-bg);
+  color: var(--fg-muted);
+  font-size: 1.4rem;
+  font-weight: 600;
+}
+
+table tbody td {
+  font-size: 1.5rem;
+}
+
+table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+@media (min-width: 640px) {
+  table {
+    display: table;
+    width: 100%;
+    overflow: hidden;
+  }
+
+  table thead th:first-child {
+    width: 32%;
+  }
+
+  table thead th:first-child:nth-last-child(3) {
+    width: 24%;
+  }
+
+  table thead th:first-child:nth-last-child(4) {
+    width: 22%;
+  }
+
+  table tbody td code {
+    white-space: nowrap;
+  }
+}
+
+/* Inline code & code blocks */
+:not(pre) > code,
+:not(pre) > .hljs {
+  font-family: var(--mono-font);
+  font-size: 0.9em;
+  color: var(--inline-code-color);
+  background: var(--inline-code-bg);
+  border: 1px solid var(--table-border-color);
+  border-radius: 5px;
+  padding: 0.12em 0.42em;
+}
+
+pre > code,
+pre > .hljs {
+  font-family: var(--mono-font);
+  font-size: 1.4rem;
+  line-height: 1.65;
+  color: var(--hl-base);
+  background: var(--code-block-bg);
+  border: 1px solid var(--table-border-color);
+  border-radius: 8px;
+  padding: 1.2rem 1.4rem;
+}
+
+.hljs-section { color: var(--hl-section); }
+.hljs-attr { color: var(--hl-key); }
+.hljs-string { color: var(--hl-string); }
+.hljs-number,
+.hljs-literal { color: var(--hl-number); }
+.hljs-comment { color: var(--hl-comment); font-style: italic; }
+
+/* Keyboard badges */
+kbd {
+  display: inline-block;
+  padding: 0.14em 0.48em;
+  margin: 0 0.06em;
+  font-family: var(--mono-font);
+  font-size: 0.86em;
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--fg);
+  background: var(--kbd-bg);
+  border: 1px solid var(--kbd-border);
+  box-shadow: 0 1.5px 0 var(--kbd-shadow);
+  border-radius: 5px;
+  white-space: nowrap;
+}
+
+.nav-chapters {
+  opacity: 0.35;
+}
+
+.nav-chapters:hover {
+  opacity: 0.85;
+  background: transparent;
+}
