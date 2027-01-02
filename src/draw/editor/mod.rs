@@ -523,7 +523,6 @@ impl Editor {
     fn color_tool(&self) -> ToolId {
         if self.primitive() == Primitive::Eraser {
             self.last_non_eraser_tool
-                .filter(|id| self.tools[id.0].primitive.supports_opacity())
                 .unwrap_or_else(|| self.builtin(Primitive::Pen))
         } else {
             self.tool

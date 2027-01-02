@@ -421,7 +421,7 @@ impl Editor {
         let id = target.unwrap_or(self.tool);
         let mut style = self.tool_style(id);
         if target.is_none() {
-            // The eraser picks colors for the previous drawing tool.
+            // The eraser picks colors for the previous tool.
             style.color = self.tool_style(self.color_tool()).color;
         }
         Ok((self.tools[id.0].primitive, style))
