@@ -1,12 +1,14 @@
 # Controls
 
+Press <kbd>w</kbd> for the whiteboard, <kbd>p</kbd> for Presentation, <kbd>space</kbd> to freeze the screen, and <kbd>Escape</kbd> to cancel or close.
+
 | Action | Mouse | Trackpad | Pen |
 | --- | --- | --- | --- |
 | Draw or drag | Left drag | One-finger drag | Drag tip |
-| Open picker | Right-click | Two-finger click | Barrel tap (hovering) |
+| Open wheel | Right-click | Two-finger click | Barrel tap (hovering) |
 | Pick tool or color | Left-click, or release right-click | One-finger click | Tap tip, or release barrel |
 | Erase | Middle drag, or middle-click to toggle | Three-finger tap, then drag | Hold barrel, or eraser tip |
-| Change size | Scroll | Two-finger scroll | Scroll |
+| Change size | Scroll | Two-finger scroll | |
 
 ## Scrolling
 
@@ -24,7 +26,7 @@
 | <kbd>Shift</kbd> + pen start | Snap start angle (15°) |
 | <kbd>Shift</kbd> + line, arrow, triangle | Snap angle (45°) |
 | <kbd>Shift</kbd> + rectangle, ellipse | Square or circle |
-| <kbd>Alt</kbd> + shape | Draw from center |
+| <kbd>Alt</kbd> + triangle, rectangle, ellipse | Draw from center |
 
 ## Selection
 

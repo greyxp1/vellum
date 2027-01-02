@@ -8,8 +8,6 @@ on:
       - "book.toml"
       - "docs/**"
       - "theme/**"
-  release:
-    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -55,11 +53,12 @@ jobs:
             mkdir -p "$tmp/docs/master"
             cp docs/*.md "$tmp/docs/master/"
             rm -f "$tmp/docs/SUMMARY.md" "$tmp/docs/master/SUMMARY.md"
+            sed -i '/^edit-url-template/d' "$tmp/book.toml"
             {
               printf '# Summary\n\n# %s\n\n' "$release_tag"
-              grep '^- ' /tmp/release-docs/docs/SUMMARY.md
+              grep '^ *- ' /tmp/release-docs/docs/SUMMARY.md
               printf '\n# master\n\n'
-              grep '^- ' docs/SUMMARY.md | sed 's|](\([^)]*\))|](master/\1)|g'
+              grep '^ *- ' docs/SUMMARY.md | sed 's|](\(\./\)\?\([^)]*\))|](master/\2)|g'
             } > "$tmp/docs/SUMMARY.md"
             git worktree remove /tmp/release-docs
           else
@@ -67,7 +66,7 @@ jobs:
             label="${release_tag:-master}"
             {
               printf '# Summary\n\n# %s\n\n' "$label"
-              grep '^- ' docs/SUMMARY.md
+              grep '^ *- ' docs/SUMMARY.md
             } > "$tmp/docs/SUMMARY.md"
           fi
 

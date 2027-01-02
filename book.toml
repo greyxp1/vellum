@@ -3,7 +3,6 @@ title = "Vellum"
 src = "docs"
 
 [output.html]
-default-theme = "light"
 preferred-dark-theme = "coal"
 no-section-label = true
 additional-css = ["theme/custom.css"]

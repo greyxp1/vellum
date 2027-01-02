@@ -2,34 +2,35 @@
 
 Config file: `~/.config/vellum/config.toml` (reloads automatically on save).
 
-Settings at the top of the file apply everywhere. Override them for a specific [tool](./tools.md), [mode](./modes.md), or both:
+Settings at the top of the file apply everywhere. Override them per canvas (`desktop`, `whiteboard`, `image`), per [tool](./tools.md), or both:
 
 ```toml
-# Global defaults
 size = 5
 color = "red"
 
-# Only the pen
-[tools.pen]
-size = 8
-
-# Only on the whiteboard
 [whiteboard]
 background = "#222"
 color = "white"
 
-# Only the pen, only on the whiteboard
+[tools.pen]
+size = 8
+
 [whiteboard.tools.pen]
 size = 12
 ```
 
-## Drawing
+More specific settings win: top-level → `[<canvas>]` → `[tools.<name>]` → `[<canvas>.tools.<name>]`.
 
-Works globally, per [mode](./modes.md), or per [tool](./tools.md).
+- **Drawing** and **Scroll tuning**: global, per canvas, or per tool (`text` and `eraser` ignore general `size` settings)
+- **Tools and palette**: global or per canvas
+- **Behavior**, **Presentation**, and **Keybinds**: global only
+- **`[whiteboard]`**: also supports `background` (opaque [CSS color](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Values/color_value#syntax), default `"#EBEBEB"`)
+
+## Drawing
 
 | Option | Default | Description |
 | --- | --- | --- |
-| `size` | `5` (`3` rectangle, `16` text, `10` eraser) | Stroke size in pixels (set text and eraser under [Tools](./tools.md)) |
+| `size` | Per tool | Stroke size in pixels |
 | `color` | First in `palette` | Starting [CSS color](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Values/color_value#syntax) |
 | `opacity` | From `color` | Opacity (`0.05`–`1`), overrides color alpha |
 | `roundness` | Per tool | Corner or stroke roundness (`0`–`1`) |
@@ -37,8 +38,6 @@ Works globally, per [mode](./modes.md), or per [tool](./tools.md).
 | `shadow` | `"grouped"` | `"grouped"`, `"separate"`, or `"none"` |
 | `cursor` | Per tool | Show the system mouse cursor |
 | `font` | `"sans-serif"` | Font family string, or a `[font]` section |
-
-You can set `font = "sans-serif"` directly, or use a `[font]` section for more control:
 
 ```toml
 [font]
@@ -50,17 +49,13 @@ features = { zero = 1 } # OpenType tags (0 off, 1 on)
 
 ## Tools and palette
 
-Works globally or per [mode](./modes.md).
-
 | Option | Default | Description |
 | --- | --- | --- |
-| `default_tool` | `"pen"` | Tool selected at startup |
+| `default_tool` | `"pen"` | Initial tool |
 | `tool_wheel` | All except `eraser` | Tools in the wheel, 1–16 |
 | `palette` | 8 colors | CSS colors in the wheel, 2–12 |
 
 ## Scroll tuning
-
-Works globally, per [mode](./modes.md), or per [tool](./tools.md). To change size scrolling for `text` or `eraser`, set it under `[tools.text]` or `[tools.eraser]`.
 
 | Option | Default | Description |
 | --- | --- | --- |
@@ -68,30 +63,42 @@ Works globally, per [mode](./modes.md), or per [tool](./tools.md). To change siz
 | `steps` | `size = 1`, `opacity = 0.01`, `roundness = 0.01` | Scroll increment (`0.5` for text size) |
 | `stops` | `size = []`, `opacity = []`, `roundness = []` | Pause points when scrolling |
 
-## Behavior
+```toml
+[tools.pen]
+size = 4
+steps.size = 2
+stops.size = [8, 16, 32]
+```
 
-Global only.
+## Behavior
 
 | Option | Default | Description |
 | --- | --- | --- |
 | `draw_on` | `"all"` | `"all"` monitors or `"current"` |
-| `freeze_on_activate` | `false` | Freeze screen when starting |
-| `remember_last_tool` | `true` | Remember last selected tool |
-| `remember_tool_settings` | `true` | Remember size, color, and style |
-| `annotations_visible` | `true` | Keep desktop drawings visible after exiting |
+| `freeze_on_activate` | `false` | Freeze desktop when the overlay opens |
+| `remember_last_tool` | `true` | Remember last selected tool when the overlay reopens |
+| `remember_tool_settings` | `true` | Remember size, color, and style when the overlay reopens |
+| `annotations_visible` | `true` | Keep desktop drawings visible when the overlay closes |
 | `per_workspace_annotations` | `false` | Keep desktop drawings on their workspace |
-| `clear_on_cancel` | `false` | Clear drawings when pressing Cancel |
+| `clear_on_cancel` | `false` | Clear drawings when Cancel closes the overlay |
 | `feedback_ms` | `500` | On-screen indicator duration in ms (`0` hides) |
 
-## Presentation mode
+## Presentation
 
-Global only, under `[presentation]`.
+Press <kbd>p</kbd> to make new desktop and whiteboard drawings disappear automatically. Configured under `[presentation]`.
 
 | Option | Default | Description |
 | --- | --- | --- |
-| `remember` | `true` | Keep presentation mode on between sessions |
+| `remember` | `true` | Keep presentation enabled when the overlay reopens |
 | `hold_ms` | `3000` | Delay before fading out (ms) |
 | `fade_ms` | `1000` | Fade duration (ms) |
-| `pen_effect` | `"fade"` | `"fade"` or `"erase"` along stroke |
-| `erase_ms` | `"drawn"` | Erase duration: `"drawn"` or ms |
-| `erase_pace` | `"recorded"` | Erase speed: `"recorded"` or `"constant"` |
+| `pen_effect` | `"fade"` | `"fade"` or `"erase"` along pen strokes (other tools fade) |
+| `erase_ms` | `"drawn"` | Erase duration: `"drawn"` or ms (with `pen_effect = "erase"`) |
+| `erase_pace` | `"recorded"` | Erase speed: `"recorded"` or `"constant"` (with `pen_effect = "erase"`) |
+
+```toml
+[presentation]
+hold_ms = 1500
+pen_effect = "erase"
+erase_ms = 500
+```

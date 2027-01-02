@@ -1,6 +1,6 @@
 # Keybinds
 
-Override any binding in `config.toml` using XKB key names:
+Override any binding in `config.toml` using XKB key names or mouse button names:
 
 ```toml
 [keybinds]
@@ -15,12 +15,22 @@ toggle_freeze = [] # unbind
 | Action | Default |
 | --- | --- |
 | `draw` | <kbd>MouseLeft</kbd> |
-| `open_picker` | <kbd>MouseRight</kbd> |
-| `erase` | <kbd>MouseMiddle</kbd> |
-| `toggle_eraser` | |
+| `open_picker` | <kbd>MouseRight</kbd> (opens the tool wheel) |
+| `erase` | <kbd>MouseMiddle</kbd> (hold to erase, click to toggle) |
+| `toggle_eraser` | Unbound |
 | `toggle_fill` | <kbd>f</kbd> |
 | `cycle_shadow` | <kbd>s</kbd> |
 | `toggle_global` | <kbd>g</kbd> |
+
+`toggle_global` moves selected drawings (or new drawings when nothing is selected) between the current workspace and all workspaces.
+
+### Overlay
+
+| Action | Default |
+| --- | --- |
+| `toggle_whiteboard` | <kbd>w</kbd> |
+| `toggle_presentation` | <kbd>p</kbd> |
+| `toggle_freeze` | <kbd>space</kbd> |
 
 ### Editing
 
@@ -44,14 +54,6 @@ toggle_freeze = [] # unbind
 | `send_backward` | <kbd>bracketleft</kbd> |
 | `bring_to_front` | <kbd>Shift</kbd>+<kbd>bracketright</kbd> |
 | `send_to_back` | <kbd>Shift</kbd>+<kbd>bracketleft</kbd> |
-
-### Modes
-
-| Action | Default |
-| --- | --- |
-| `toggle_whiteboard` | <kbd>w</kbd> |
-| `toggle_presentation` | <kbd>p</kbd> |
-| `toggle_freeze` | <kbd>space</kbd> |
 
 ## `[text_keybinds]`
 

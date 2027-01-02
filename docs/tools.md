@@ -1,32 +1,6 @@
 # Tools
 
-Built-in tools: `pen`, `line`, `arrow`, `triangle`, `rectangle`, `ellipse`, `text`, `eraser`, `select`.
-
-Customize any tool with `[tools.<name>]`:
-
-```toml
-[tools.pen]
-size = 8
-roundness = 0.5
-```
-
-## Custom tools
-
-Set `type` to any built-in tool, then add its name to `tool_wheel`:
-
-```toml
-tool_wheel = ["pen", "line", "arrow", "highlighter", "triangle", "rectangle", "ellipse", "select", "text"]
-
-[tools.highlighter]
-type = "pen"
-icon = "marker"
-size = 20
-opacity = 0.4
-```
-
-`icon` can be any built-in tool name, `"marker"`, or `{ svg = "path/to/icon.svg" }`.
-
-## Defaults
+Configure any tool under `[tools.<name>]` with [Drawing](./configuration.md#drawing) or [Scroll tuning](./configuration.md#scroll-tuning) options.
 
 | Tool | Size | Roundness | Cursor |
 | --- | --- | --- | --- |
@@ -39,3 +13,20 @@ opacity = 0.4
 | `text` | `16` | `0.1` | On |
 | `eraser` | `10` | | Off |
 | `select` | | | On |
+
+## Custom tools
+
+Define a custom tool under `[tools.<name>]` by setting `type` to any built-in tool, then add it to `tool_wheel`:
+
+```toml
+tool_wheel = ["pen", "line", "arrow", "highlighter", "triangle", "rectangle", "ellipse", "select", "text"]
+
+[tools.highlighter]
+type = "pen"
+icon = "marker"
+color = "#EED14D"
+size = 20
+opacity = 0.4
+```
+
+`icon` can be any built-in tool name, `"marker"`, or `{ svg = "path/to/icon.svg" }` (relative paths resolve from the config directory).

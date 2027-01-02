@@ -69,14 +69,7 @@ fn write_config_manual(path: &Path) -> std::io::Result<()> {
         ".TH VELLUM 5\n.SH NAME\nvellum \\- manual and configuration file for the Vellum screen annotation overlay"
     )?;
     // Render the reference's headings, paragraphs, code blocks and table rows as man paragraphs.
-    for page in [
-        "controls",
-        "configuration",
-        "tools",
-        "modes",
-        "keybinds",
-        "examples",
-    ] {
+    for page in ["controls", "configuration", "tools", "keybinds"] {
         let source = format!("docs/{page}.md");
         println!("cargo:rerun-if-changed={source}");
         let markdown = std::fs::read_to_string(source)?;
@@ -148,9 +141,7 @@ fn man_text(markdown: &str) -> String {
         .replace("**", "")
         .replace('`', "")
         .replace("<kbd>", "")
-        .replace("</kbd>", "")
-        .replace(".<br>", ". ")
-        .replace("<br>", ", ");
+        .replace("</kbd>", "");
     while let Some((start, middle, end)) = text.find("](").and_then(|middle| {
         let start = text[..middle].rfind('[')?;
         let end = middle + 2 + text[middle + 2..].find(')')?;
