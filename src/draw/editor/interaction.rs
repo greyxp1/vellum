@@ -236,7 +236,7 @@ impl Editor {
         }
         let previous = self.finish_interaction();
         let effective_id = self.effective_tool(tool_override);
-        let effective_tool = self.tools[effective_id.0].primitive;
+        let effective_tool = self.toolbox.settings.tools[effective_id.0].primitive;
         let effective_style = self.tool_style(effective_id);
         match effective_tool {
             Primitive::Eraser => {
@@ -284,7 +284,7 @@ impl Editor {
                     self.tool_font(effective_id),
                 );
                 self.interaction = Some(Interaction::EditingText(
-                    self.tools[effective_id.0].id.clone(),
+                    self.toolbox.settings.tools[effective_id.0].id.clone(),
                     edit,
                 ));
                 true
@@ -292,9 +292,12 @@ impl Editor {
             Primitive::Select => {
                 if let Some((element, handle)) = self.grabbed_handle(point, modifiers) {
                     let id = element.id;
-                    let tool =
-                        ToolDefinition::preset(&self.tools, &element.preset, Primitive::Text);
-                    let range = self.tools[tool.0].size_range;
+                    let tool = ToolDefinition::preset(
+                        &self.toolbox.settings.tools,
+                        &element.preset,
+                        Primitive::Text,
+                    );
+                    let range = self.toolbox.settings.tools[tool.0].size_range;
                     let original = ResizeSnapshot {
                         kind: element.kind.clone(),
                         style: element.style,
@@ -430,7 +433,7 @@ impl Editor {
         match self.interaction.take() {
             Some(Interaction::Freehand(preset, stroke)) => {
                 let (kind, style, geometry) = stroke.finish(point, modifiers.shift);
-                let preset = self.tools[preset.0].id.clone();
+                let preset = self.toolbox.settings.tools[preset.0].id.clone();
                 self.insert(preset, kind, style, Some(geometry));
                 true
             }
@@ -447,7 +450,12 @@ impl Editor {
                     || (tool == Primitive::Ellipse && style.filled)
                 {
                     let kind = drawing_kind(tool, start, point, modifiers);
-                    self.insert(self.tools[preset.0].id.clone(), kind, style, None);
+                    self.insert(
+                        self.toolbox.settings.tools[preset.0].id.clone(),
+                        kind,
+                        style,
+                        None,
+                    );
                 }
                 true
             }
@@ -509,7 +517,7 @@ impl Editor {
             ) => *tool,
             _ => effective_id,
         };
-        let visible = self.tools[cursor_tool.0].cursor;
+        let visible = self.toolbox.settings.tools[cursor_tool.0].cursor;
         if !visible
             && matches!(
                 self.interaction,
@@ -535,7 +543,7 @@ impl Editor {
             return (self.tool_cursor(*tool), None);
         }
         let effective_id = self.effective_tool(tool_override);
-        let effective_tool = self.tools[effective_id.0].primitive;
+        let effective_tool = self.toolbox.settings.tools[effective_id.0].primitive;
         if tool_override != ToolOverride::None && effective_tool == Primitive::Eraser {
             return (self.tool_cursor(effective_id), None);
         }
@@ -582,7 +590,7 @@ impl Editor {
     }
 
     fn tool_cursor(&self, id: crate::tool::ToolId) -> Cursor {
-        let tool = self.tools[id.0].primitive;
+        let tool = self.toolbox.settings.tools[id.0].primitive;
         let mut style = self.tool_style(id);
         if tool == Primitive::Eraser
             && let Some(Interaction::Erasing { size, .. }) = &self.interaction

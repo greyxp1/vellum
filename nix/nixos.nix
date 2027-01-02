@@ -25,7 +25,6 @@ in {
       example = {
         default_tool = "arrow";
         tools.pen = {
-          primitive = "pen";
           opacity = 0.75;
         };
       };

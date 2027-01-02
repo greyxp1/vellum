@@ -283,7 +283,7 @@ fn push_tool_icon(output: &mut Geometry, center: Point, tool: Icon, filled: bool
             path.close_path();
         }
     }
-    if filled {
+    if filled && matches!(tool, Icon::Triangle | Icon::Rectangle | Icon::Ellipse) {
         output.push(path.clone(), Fill::NonZero, ICON_COLOR);
     }
     output.push(path, kurbo::Stroke::new(2.0), ICON_COLOR);

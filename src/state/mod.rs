@@ -222,7 +222,7 @@ impl State {
                     self.request_render();
                 }
             }
-            WhiteboardCommand::SetColor { color } => {
+            WhiteboardCommand::Background { color } => {
                 let color = crate::color_to_srgb(color);
                 if self.whiteboard_color != color {
                     self.whiteboard_color = color;

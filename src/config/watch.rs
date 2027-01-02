@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use rustix::fs::inotify::{self, CreateFlags, ReadFlags, WatchFlags};
 
-use super::{FileConfig, Settings, default_config_paths};
+use super::{Settings, default_config_paths};
 use crate::cli::Cli;
 
 pub(crate) struct Config {
@@ -46,12 +46,10 @@ impl Config {
                 Err(error) if !self.required && error.kind() == ErrorKind::NotFound => continue,
                 Err(error) => return Err(format!("could not read {}: {error}", path.display())),
             };
-            let mut file: FileConfig = toml::from_str(&contents)
-                .map_err(|error| format!("invalid {}: {error}", path.display()))?;
-            file.directory = path.parent().unwrap_or(Path::new("")).to_owned();
-            return Settings::resolve(file);
+            return Settings::parse(&contents, path.parent().unwrap_or(Path::new("")))
+                .map_err(|error| format!("invalid {}: {error}", path.display()));
         }
-        Settings::resolve(FileConfig::default())
+        Settings::parse("", Path::new(""))
     }
 
     pub(crate) fn watch(&mut self) {

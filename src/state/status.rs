@@ -50,7 +50,7 @@ impl StatusField {
             Self::Shadow => "Tool shadow",
             Self::TextEditing => "Text editing",
             Self::AnnotationsVisible => "Annotations outside drawing mode",
-            Self::WhiteboardColor => "Whiteboard color",
+            Self::WhiteboardBackground => "Whiteboard background",
         }
     }
 }
@@ -99,7 +99,7 @@ impl State {
             StatusField::Presentation => Value::Boolean(self.draw.editor().presentation),
             StatusField::TextEditing => Value::Boolean(self.draw.editor().is_editing_text()),
             StatusField::AnnotationsVisible => Value::Boolean(self.annotations_visible),
-            StatusField::WhiteboardColor => Value::Color(self.whiteboard_color),
+            StatusField::WhiteboardBackground => Value::Color(self.whiteboard_color),
             StatusField::Tool => {
                 Value::Text(target.unwrap_or(self.draw.editor().tool_name()).into())
             }
@@ -112,9 +112,7 @@ impl State {
             StatusField::Roundness if tool.supports_roundness() => {
                 Value::Number(settings.roundness)
             }
-            StatusField::Filled if tool.supports_fill() || tool == Primitive::Text => {
-                Value::Boolean(settings.filled)
-            }
+            StatusField::Filled if tool.supports_fill() => Value::Boolean(settings.filled),
             StatusField::Shadow if tool.supports_shadow() => {
                 Value::Text(settings.shadow.name().into())
             }

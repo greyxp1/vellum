@@ -126,7 +126,6 @@ pub(crate) struct DrawState {
     hovered: Option<ElementId>,
     hover_clear_at: Option<Instant>,
     fade_frame: Option<Instant>,
-    cursor_shadow: bool,
     // Changes with committed annotations so outputs can reuse their last rendering.
     committed_revision: u64,
 }
@@ -206,7 +205,6 @@ impl DrawState {
             hovered: None,
             hover_clear_at: None,
             fade_frame: None,
-            cursor_shadow: settings.annotation_shadow != Shadow::None,
             committed_revision: 0,
         }
     }
@@ -214,7 +212,6 @@ impl DrawState {
     pub(crate) fn reload(&mut self, settings: &crate::config::Settings) {
         self.editor.reload(settings);
         self.feedback_duration = settings.feedback_duration;
-        self.cursor_shadow = settings.annotation_shadow != Shadow::None;
         self.feedback = None;
         self.tool_cursor = None;
         self.set_hovered(None);

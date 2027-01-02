@@ -8,7 +8,11 @@ use usvg::tiny_skia_path::{self, Path as SvgPath, PathSegment};
 use crate::tool::Icon;
 
 #[derive(Debug, serde::Deserialize)]
-#[serde(untagged, deny_unknown_fields)]
+#[serde(
+    untagged,
+    deny_unknown_fields,
+    expecting = "an icon name (pen, marker, line, arrow, triangle, rectangle, ellipse, text, eraser, select) or { svg = \"path\" }"
+)]
 pub(super) enum IconConfig {
     Named(Icon),
     File { svg: PathBuf },

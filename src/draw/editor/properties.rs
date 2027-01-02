@@ -129,10 +129,10 @@ impl Editor {
                 if matches!(setting, ToolSetting::Color { .. }) {
                     self.color_tool()
                 } else {
-                    self.tool
+                    self.toolbox.tool
                 }
             });
-        let definition = &self.tools[id.0];
+        let definition = &self.toolbox.settings.tools[id.0];
         let primitive = definition.primitive;
         let numeric = match setting {
             ToolSetting::Size { value } => Some((Property::Size, value)),
@@ -141,16 +141,16 @@ impl Editor {
             _ => None,
         };
         let supported = match setting {
-            ToolSetting::Filled { .. } => primitive.supports_fill() || primitive == Primitive::Text,
+            ToolSetting::Filled { .. } => primitive.supports_fill(),
             ToolSetting::Shadow { .. } => primitive.supports_shadow(),
             _ => numeric.is_none_or(|(property, _)| property.supported(primitive)),
         };
         if !supported {
             return Err(format!("property is not applicable to {}", definition.id));
         }
-        let properties = &mut self.tool_properties[id.0];
+        let properties = &mut self.toolbox.properties[id.0];
         let before = *properties;
-        let before_color = self.color;
+        let before_color = self.toolbox.color;
         if let Some((property, value)) = numeric {
             let (min, max) = property.bounds(definition.size_range);
             if !(min..=max).contains(&value) {
@@ -164,12 +164,12 @@ impl Editor {
             properties.shadow = value;
         } else if let ToolSetting::Color { value } = setting {
             let [r, g, b, alpha] = crate::color_to_srgb(value);
-            *properties.color.as_mut().unwrap_or(&mut self.color) = [r, g, b];
+            *properties.color.as_mut().unwrap_or(&mut self.toolbox.color) = [r, g, b];
             if alpha < 1.0 && primitive.supports_opacity() {
                 properties.opacity = alpha;
             }
         }
-        Ok(before != *properties || before_color != self.color)
+        Ok(before != *properties || before_color != self.toolbox.color)
     }
 
     pub(super) fn toggle_fill(&mut self) -> Adjustment {
@@ -197,13 +197,13 @@ impl Editor {
                 })
             });
         }
-        if !self.primitive().supports_fill() && self.primitive() != Primitive::Text {
+        if !self.primitive().supports_fill() {
             return Adjustment::default();
         }
-        let properties = &mut self.tool_properties[self.tool.0];
+        let properties = &mut self.toolbox.properties[self.toolbox.tool.0];
         let filled = !properties.filled;
         properties.filled = filled;
-        self.update_live_style(self.tool, |style| style.filled = filled);
+        self.update_live_style(self.toolbox.tool, |style| style.filled = filled);
         Adjustment {
             changed: true,
             feedback: Some(fill_label(filled, self.primitive() == Primitive::Text)),
@@ -231,10 +231,10 @@ impl Editor {
         if !self.primitive().supports_shadow() {
             return Adjustment::default();
         }
-        let properties = &mut self.tool_properties[self.tool.0];
+        let properties = &mut self.toolbox.properties[self.toolbox.tool.0];
         let shadow = properties.shadow.next();
         properties.shadow = shadow;
-        self.update_live_style(self.tool, |style| style.shadow = shadow);
+        self.update_live_style(self.toolbox.tool, |style| style.shadow = shadow);
         Adjustment {
             changed: true,
             feedback: Some(label(shadow)),
@@ -247,9 +247,10 @@ impl Editor {
             return Adjustment::default();
         }
         if let Some(Interaction::EditingText(preset, edit)) = &mut self.interaction {
-            let id = ToolDefinition::preset(&self.tools, preset, Primitive::Text);
+            let id = ToolDefinition::preset(&self.toolbox.settings.tools, preset, Primitive::Text);
             let value = property.style_value(&mut edit.style);
-            let (adjustment, label) = property.adjust(&self.tools[id.0], *value, steps);
+            let (adjustment, label) =
+                property.adjust(&self.toolbox.settings.tools[id.0], *value, steps);
             let changed = *value != adjustment.value;
             if changed {
                 match property {
@@ -268,16 +269,16 @@ impl Editor {
             if self.adjusted.replace(target) != Some(target) {
                 self.document.history.seal();
             }
-            let tools = self.tools.clone();
+            let settings = self.toolbox.settings.clone();
             let mut hit_stop = false;
             let mut adjustment = self.adjust_selected(true, |kind, preset, style| {
                 let primitive = tool_for(kind);
                 if !property.supported(primitive) {
                     return None;
                 }
-                let id = ToolDefinition::preset(&tools, preset, primitive);
+                let id = ToolDefinition::preset(&settings.tools, preset, primitive);
                 let value = property.style_value(style);
-                let (adjustment, label) = property.adjust(&tools[id.0], *value, steps);
+                let (adjustment, label) = property.adjust(&settings.tools[id.0], *value, steps);
                 *value = adjustment.value;
                 hit_stop |= adjustment.hit_stop;
                 Some(label)
@@ -289,12 +290,16 @@ impl Editor {
         if !property.supported(tool) {
             return Adjustment::default();
         }
-        let value = property.tool_value(&mut self.tool_properties[self.tool.0]);
-        let (adjustment, label) = property.adjust(&self.tools[self.tool.0], *value, steps);
+        let value = property.tool_value(&mut self.toolbox.properties[self.toolbox.tool.0]);
+        let (adjustment, label) = property.adjust(
+            &self.toolbox.settings.tools[self.toolbox.tool.0],
+            *value,
+            steps,
+        );
         let changed = *value != adjustment.value;
         if changed {
             *value = adjustment.value;
-            self.update_live_style(self.tool, |style| {
+            self.update_live_style(self.toolbox.tool, |style| {
                 *property.style_value(style) = adjustment.value;
             });
         }
@@ -401,9 +406,13 @@ impl Editor {
     pub(super) fn apply_color(&mut self, color: Rgba) {
         let [r, g, b, alpha] = color;
         let id = self.color_tool();
-        let properties = &mut self.tool_properties[id.0];
-        *properties.color.as_mut().unwrap_or(&mut self.color) = [r, g, b];
-        if alpha < 1.0 && self.tools[id.0].primitive.supports_opacity() {
+        let properties = &mut self.toolbox.properties[id.0];
+        *properties.color.as_mut().unwrap_or(&mut self.toolbox.color) = [r, g, b];
+        if alpha < 1.0
+            && self.toolbox.settings.tools[id.0]
+                .primitive
+                .supports_opacity()
+        {
             properties.opacity = alpha;
         }
         if let Some(edit) = self.text_edit_mut() {
@@ -418,13 +427,13 @@ impl Editor {
 
     pub(crate) fn named_tool_style(&self, id: Option<&str>) -> Result<(Primitive, Style), String> {
         let target = id.map(|name| self.resolve_tool(name)).transpose()?;
-        let id = target.unwrap_or(self.tool);
+        let id = target.unwrap_or(self.toolbox.tool);
         let mut style = self.tool_style(id);
         if target.is_none() {
             // The eraser picks colors for the previous tool.
             style.color = self.tool_style(self.color_tool()).color;
         }
-        Ok((self.tools[id.0].primitive, style))
+        Ok((self.toolbox.settings.tools[id.0].primitive, style))
     }
 
     fn update_live_style(&mut self, tool: ToolId, update: impl FnOnce(&mut Style)) {
@@ -453,5 +462,5 @@ impl Editor {
 }
 
 fn supports_fill(kind: &ElementKind) -> bool {
-    tool_for(kind).supports_fill() || matches!(kind, ElementKind::Text { .. })
+    tool_for(kind).supports_fill()
 }

@@ -198,7 +198,9 @@ impl Command {
                     .unwrap_or_default();
                 format!("{name}{}{field}", target(tool))
             }
-            Self::Whiteboard(Board::SetColor { color }) => format!("whiteboard_color={color}"),
+            Self::Whiteboard(Board::Background { color }) => {
+                format!("whiteboard_background={color}")
+            }
             fixed @ (Self::Toggle
             | Self::Activate
             | Self::Deactivate
@@ -295,12 +297,12 @@ impl Command {
                     check: false,
                 })
             }
-            _ if let Some(color) = message.strip_prefix(b"whiteboard_color=") => {
+            _ if let Some(color) = message.strip_prefix(b"whiteboard_background=") => {
                 let color =
                     std::str::from_utf8(color).map_err(|_| "expected color to be valid utf8")?;
                 let color = cli::opaque_color(color)
-                    .map_err(|_| "invalid or transparent whiteboard color")?;
-                Ok(Self::Whiteboard(Board::SetColor { color }))
+                    .map_err(|_| "invalid or transparent whiteboard background")?;
+                Ok(Self::Whiteboard(Board::Background { color }))
             }
             _ => FIXED_COMMANDS
                 .iter()

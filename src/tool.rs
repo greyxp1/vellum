@@ -1,7 +1,6 @@
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Primitive {
-    #[default]
     Pen,
     Line,
     Arrow,
@@ -41,7 +40,10 @@ impl Primitive {
     }
 
     pub(crate) fn supports_fill(self) -> bool {
-        matches!(self, Self::Triangle | Self::Rectangle | Self::Ellipse)
+        matches!(
+            self,
+            Self::Triangle | Self::Rectangle | Self::Ellipse | Self::Text
+        )
     }
 
     pub(crate) fn supports_opacity(self) -> bool {

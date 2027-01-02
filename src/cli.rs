@@ -236,7 +236,7 @@ pub(crate) enum StatusField {
     Color,
     /// Size in logical pixels
     Size,
-    /// Opacity (0 to 1)
+    /// Opacity (0.05 to 1)
     Opacity,
     /// Roundness (0 to 1)
     Roundness,
@@ -249,7 +249,7 @@ pub(crate) enum StatusField {
     /// Keep annotations visible when inactive
     AnnotationsVisible,
     /// Whiteboard background color (sRGB)
-    WhiteboardColor,
+    WhiteboardBackground,
 }
 
 #[derive(Clone, Copy, PartialEq, clap::Subcommand)]
@@ -266,7 +266,7 @@ pub(crate) enum WhiteboardCommand {
     /// Clear the board's annotations
     Clear,
     /// Set the board's background color
-    SetColor {
+    Background {
         /// Opaque CSS color, such as `white`, `#EBEBEB`, or `oklab(0.5 0.2 0)`
         #[arg(value_parser = opaque_color)]
         color: DynamicColor,

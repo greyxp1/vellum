@@ -2,16 +2,18 @@ mod elements;
 mod interaction;
 mod preview;
 mod properties;
+mod toolbox;
 
 use self::interaction::Interaction;
 pub(super) use self::preview::LiveElement;
+use self::toolbox::Toolbox;
 use super::Modifiers;
 use super::history::{Change, History};
 use super::picker::{Choice, Picker};
 use super::scene::{Element, ElementId, ElementKind, Point, Style};
 use super::selection;
 use super::text_edit::{TextEdit, TextInputBatch};
-use crate::config::{BindingAction, Property, ToolDefinition, ToolProperties};
+use crate::config::{BindingAction, Property, ToolDefinition};
 use crate::tool::{Primitive, ToolId};
 use crate::{Rgba, WorkspaceId};
 use std::sync::Arc;
@@ -127,12 +129,9 @@ pub(crate) struct EditorEffect {
 }
 
 pub(crate) struct Editor {
-    tool: ToolId,
-    tools: Arc<[ToolDefinition]>,
-    tool_properties: Vec<ToolProperties>,
-    color: [f32; 3],
-    default_color: [f32; 3],
-    tool_wheel: Vec<ToolId>,
+    toolbox: Toolbox,
+    // The tools of inactive canvases, indexed by canvas.
+    parked_toolboxes: [Toolbox; 3],
     document: Document,
     // The documents of inactive canvases, indexed by canvas, then the desktop annotations of
     // inactive workspaces.
@@ -152,11 +151,8 @@ pub(crate) struct Editor {
     lowest_order: i64,
     next_text_session: u64,
     picker: Option<Picker>,
-    default_tool: ToolId,
-    last_non_eraser_tool: Option<ToolId>,
     remember_last_tool: bool,
     remember_tool_properties: bool,
-    palette: Vec<Rgba>,
     // Consecutive wheel adjustments of one target merge into one undo step.
     adjusted: Option<AdjustmentTarget>,
 }
@@ -166,9 +162,28 @@ impl Editor {
         if self.canvas != canvas {
             std::mem::swap(&mut self.document, &mut self.parked[self.canvas as usize]);
             std::mem::swap(&mut self.document, &mut self.parked[canvas as usize]);
+            self.share_adjustments();
+            std::mem::swap(
+                &mut self.toolbox,
+                &mut self.parked_toolboxes[self.canvas as usize],
+            );
+            std::mem::swap(
+                &mut self.toolbox,
+                &mut self.parked_toolboxes[canvas as usize],
+            );
             self.canvas = canvas;
+            // The wheel may differ between modes.
+            if let Some(picker) = &mut self.picker {
+                picker.hovered = None;
+            }
             // Each edited image starts with an empty canvas.
             self.parked[super::Canvas::Image as usize] = Document::default();
+        }
+    }
+
+    fn share_adjustments(&mut self) {
+        for toolbox in &mut self.parked_toolboxes {
+            self.toolbox.share_with(toolbox);
         }
     }
 
@@ -230,17 +245,9 @@ impl Editor {
     }
 
     pub(in crate::draw) fn new(settings: &crate::config::Settings) -> Self {
-        let tool = settings.default_tool;
-        let last_non_eraser_tool =
-            (settings.tools[tool.0].primitive != Primitive::Eraser).then_some(tool);
-        let [r, g, b, _] = settings.default_color;
         Self {
-            tool,
-            tools: settings.tools.clone(),
-            tool_properties: settings.tools.iter().map(|tool| tool.properties).collect(),
-            color: [r, g, b],
-            default_color: [r, g, b],
-            tool_wheel: settings.tool_wheel.clone(),
+            toolbox: Toolbox::new(&settings.modes[super::Canvas::Desktop as usize]),
+            parked_toolboxes: settings.modes.each_ref().map(Toolbox::new),
             document: Document::default(),
             parked: Default::default(),
             workspace: None,
@@ -255,84 +262,33 @@ impl Editor {
             lowest_order: 1,
             next_text_session: 1,
             picker: None,
-            default_tool: tool,
-            last_non_eraser_tool,
             remember_last_tool: settings.remember_last_tool,
             remember_tool_properties: settings.remember_tool_properties,
-            palette: settings.palette.clone(),
             adjusted: None,
         }
     }
 
     pub(in crate::draw) fn reload(&mut self, settings: &crate::config::Settings) {
-        let next = &settings.tools;
-        let default_changed =
-            self.tools[self.default_tool.0].id != next[settings.default_tool.0].id;
-        let active = if default_changed {
-            settings.default_tool
-        } else {
-            ToolDefinition::find(next, self.tool_name()).unwrap_or(settings.default_tool)
-        };
-        let tool_changed = next[active.0].id.as_ref() != self.tool_name()
-            || next[active.0].primitive != self.primitive();
+        let modes = &settings.modes;
+        let next = &modes[self.canvas as usize];
+        let active = &next.tools[self.toolbox.reloaded_tool(next).0];
+        let tool_changed =
+            active.id.as_ref() != self.tool_name() || active.primitive != self.primitive();
         if tool_changed || self.interaction.is_some() {
             self.finish_interaction();
         }
         if tool_changed {
             self.selected.clear();
         }
-        self.last_non_eraser_tool = self
-            .last_non_eraser_tool
-            .map(|id| self.tools[id.0].id.as_ref())
-            .and_then(|name| ToolDefinition::find(next, name))
-            .filter(|id| next[id.0].primitive != Primitive::Eraser);
-        self.tool_properties = next
-            .iter()
-            .map(|tool| {
-                let mut properties = tool.properties;
-                if let Some(id) = ToolDefinition::find(&self.tools, &tool.id)
-                    && self.tools[id.0].primitive == tool.primitive
-                {
-                    let defaults = self.tools[id.0].properties;
-                    let old = self.tool_properties[id.0];
-                    if defaults.size == properties.size {
-                        properties.size = tool.size_range.clamp(old.size);
-                    }
-                    if defaults.color == properties.color {
-                        properties.color = old.color;
-                    }
-                    if defaults.opacity == properties.opacity {
-                        properties.opacity = old.opacity;
-                    }
-                    if defaults.roundness == properties.roundness {
-                        properties.roundness = old.roundness;
-                    }
-                    if defaults.filled == properties.filled {
-                        properties.filled = old.filled;
-                    }
-                    if defaults.shadow == properties.shadow {
-                        properties.shadow = old.shadow;
-                    }
-                }
-                properties
-            })
-            .collect();
-        self.tools = next.clone();
-        self.tool = active;
-        self.default_tool = settings.default_tool;
-        let [r, g, b, _] = settings.default_color;
-        if self.default_color != [r, g, b] {
-            self.default_color = [r, g, b];
-            self.color = self.default_color;
+        // The new settings may separate what the current ones share.
+        self.share_adjustments();
+        self.toolbox.reload(next);
+        for (toolbox, next) in self.parked_toolboxes.iter_mut().zip(modes) {
+            toolbox.reload(next);
         }
-        if self.primitive() != Primitive::Eraser {
-            self.last_non_eraser_tool = Some(self.tool);
-        }
-        self.tool_wheel = settings.tool_wheel.clone();
         self.presentation_settings = settings.presentation;
         self.remember_last_tool = settings.remember_last_tool;
         self.remember_tool_properties = settings.remember_tool_properties;
-        self.palette = settings.palette.clone();
         self.picker = None;
     }
 
@@ -347,18 +303,16 @@ impl Editor {
         if self.remember_last_tool && self.remember_tool_properties {
             return false;
         }
-        if !self.remember_last_tool {
-            self.tool = self.default_tool;
-            self.last_non_eraser_tool = None;
-        }
-        if !self.remember_tool_properties {
-            self.color = self.default_color;
-            for (properties, tool) in self.tool_properties.iter_mut().zip(self.tools.iter()) {
-                *properties = tool.properties;
+        for toolbox in std::iter::once(&mut self.toolbox).chain(&mut self.parked_toolboxes) {
+            let defaults = Toolbox::new(&toolbox.settings);
+            if !self.remember_last_tool {
+                toolbox.tool = defaults.tool;
+                toolbox.last_non_eraser_tool = defaults.last_non_eraser_tool;
             }
-        }
-        if self.primitive() != Primitive::Eraser {
-            self.last_non_eraser_tool = Some(self.tool);
+            if !self.remember_tool_properties {
+                toolbox.color = defaults.color;
+                toolbox.properties = defaults.properties;
+            }
         }
         self.adjusted = None;
         true
@@ -483,7 +437,11 @@ impl Editor {
         let Some(picker) = &mut self.picker else {
             return false;
         };
-        let choice = picker.choice(point, self.palette.len(), self.tool_wheel.len());
+        let choice = picker.choice(
+            point,
+            self.toolbox.settings.palette.len(),
+            self.toolbox.settings.tool_wheel.len(),
+        );
         let changed = picker.hovered != choice;
         picker.hovered = choice;
         changed
@@ -493,17 +451,21 @@ impl Editor {
         let Some(picker) = self.picker else {
             return false;
         };
-        let choice = picker.choice(point, self.palette.len(), self.tool_wheel.len());
+        let choice = picker.choice(
+            point,
+            self.toolbox.settings.palette.len(),
+            self.toolbox.settings.tool_wheel.len(),
+        );
         if choice.is_none() && latch_center {
             return false;
         }
         self.picker = None;
         match choice {
             Some(Choice::Color(index)) => {
-                self.apply_color(self.palette[index]);
+                self.apply_color(self.toolbox.settings.palette[index]);
             }
             Some(Choice::Tool(index)) => {
-                let id = self.tool_wheel[index];
+                let id = self.toolbox.settings.tool_wheel[index];
                 self.switch_tool_id(id);
             }
             None => {}
@@ -522,10 +484,11 @@ impl Editor {
 
     fn color_tool(&self) -> ToolId {
         if self.primitive() == Primitive::Eraser {
-            self.last_non_eraser_tool
+            self.toolbox
+                .last_non_eraser_tool
                 .unwrap_or_else(|| self.builtin(Primitive::Pen))
         } else {
-            self.tool
+            self.toolbox.tool
         }
     }
 
@@ -548,21 +511,22 @@ impl Editor {
     }
 
     fn builtin(&self, primitive: Primitive) -> ToolId {
-        ToolDefinition::builtin(&self.tools, primitive)
+        ToolDefinition::builtin(&self.toolbox.settings.tools, primitive)
     }
 
     fn tool_style(&self, id: ToolId) -> Style {
-        self.tool_properties[id.0].style(self.color)
+        self.toolbox.properties[id.0].style(self.toolbox.color)
     }
 
     fn primitive(&self) -> Primitive {
-        self.tools[self.tool.0].primitive
+        self.toolbox.settings.tools[self.toolbox.tool.0].primitive
     }
 
     fn effective_tool(&self, tool_override: super::ToolOverride) -> ToolId {
         match tool_override {
-            super::ToolOverride::None => self.tool,
+            super::ToolOverride::None => self.toolbox.tool,
             super::ToolOverride::InvertEraser if self.primitive() == Primitive::Eraser => self
+                .toolbox
                 .last_non_eraser_tool
                 .unwrap_or_else(|| self.builtin(Primitive::Pen)),
             super::ToolOverride::Eraser | super::ToolOverride::InvertEraser => {
@@ -571,12 +535,17 @@ impl Editor {
         }
     }
 
+    pub(in crate::draw) fn annotation_shadow(&self) -> super::Shadow {
+        self.toolbox.settings.annotation_shadow
+    }
+
     pub(crate) fn tool_name(&self) -> &str {
-        &self.tools[self.tool.0].id
+        &self.toolbox.settings.tools[self.toolbox.tool.0].id
     }
 
     pub(in crate::draw) fn resolve_tool(&self, id: &str) -> Result<ToolId, String> {
-        ToolDefinition::find(&self.tools, id).ok_or_else(|| format!("unknown tool {id:?}"))
+        ToolDefinition::find(&self.toolbox.settings.tools, id)
+            .ok_or_else(|| format!("unknown tool {id:?}"))
     }
 
     pub(in crate::draw) fn switch_named_tool(&mut self, id: &str) -> Result<bool, String> {
@@ -585,21 +554,18 @@ impl Editor {
     }
 
     fn switch_tool_id(&mut self, id: ToolId) -> bool {
-        if self.tool == id {
+        if self.toolbox.tool == id {
             return false;
         }
         self.picker = None;
         self.finish_interaction();
         self.selected.clear();
-        self.tool = id;
-        if self.primitive() != Primitive::Eraser {
-            self.last_non_eraser_tool = Some(id);
-        }
+        self.toolbox.select(id);
         true
     }
 
     fn tool_font(&self, id: ToolId) -> Arc<crate::text::TextFont> {
-        self.tools[id.0]
+        self.toolbox.settings.tools[id.0]
             .font
             .as_ref()
             .expect("text tools have fonts")

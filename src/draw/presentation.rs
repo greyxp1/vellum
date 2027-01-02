@@ -228,7 +228,7 @@ impl DrawState {
             Viewport {
                 background: presentation.background,
                 image: presentation.image,
-                cursor_shadow: self.cursor_shadow,
+                cursor_shadow: self.editor.annotation_shadow() != Shadow::None,
                 origin: [origin.x, origin.y],
                 scale,
                 interactive: presentation.interactive,

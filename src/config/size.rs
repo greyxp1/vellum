@@ -1,4 +1,4 @@
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct SizeRange {
     pub(crate) min: f32,
     pub(crate) max: f32,

@@ -188,23 +188,16 @@ impl Editor {
         viewport: kurbo::Rect,
     ) -> Option<crate::render::LocalGeometry<'_>> {
         let picker = self.picker?;
-        let active = self
-            .tool_wheel
-            .iter()
-            .position(|id| *id == self.tool)
-            .or_else(|| {
-                self.tool_wheel
-                    .iter()
-                    .position(|id| *id == self.color_tool())
-            });
-        let tools: Vec<_> = self
-            .tool_wheel
+        let wheel = &self.toolbox.settings.tool_wheel;
+        let position = |tool| wheel.iter().position(|id| *id == tool);
+        let active = position(self.toolbox.tool).or_else(|| position(self.color_tool()));
+        let tools: Vec<_> = wheel
             .iter()
             .map(|id| {
-                let tool = &self.tools[id.0];
+                let tool = &self.toolbox.settings.tools[id.0];
                 (
                     &tool.icon,
-                    tool.primitive.supports_fill() && self.tool_properties[id.0].filled,
+                    tool.primitive.supports_fill() && self.toolbox.properties[id.0].filled,
                 )
             })
             .collect();
@@ -213,7 +206,7 @@ impl Editor {
             active,
             self.current_color(),
             &tools,
-            &self.palette,
+            &self.toolbox.settings.palette,
             viewport,
             self.annotations_fade(),
         )
